@@ -1,0 +1,159 @@
+// audio.js: every sound is synthesised with WebAudio (no files).
+// Effects go through a compressor for punch; the battle music is an original 16-bar tune in D minor, 6/8,
+// played by a small look-ahead sequencer (bass, lead, chord stabs, drums).
+let AC = null, master = null, sfxBus = null, musicBus = null, noiseBuf = null;
+let musicOn = true, started = false;
+const MUSIC_VOL = 0.13;   // battle music sits well under the effects
+
+export function unlockAudio() {
+  if (!AC) {
+    try {
+      AC = new (window.AudioContext || window.webkitAudioContext)();
+      const comp = AC.createDynamicsCompressor();
+      comp.threshold.value = -16; comp.knee.value = 10; comp.ratio.value = 4; comp.attack.value = 0.003; comp.release.value = 0.2;
+      master = AC.createGain(); master.gain.value = 0.9; master.connect(comp); comp.connect(AC.destination);
+      sfxBus = AC.createGain(); sfxBus.gain.value = 0.9; sfxBus.connect(master);
+      musicBus = AC.createGain(); musicBus.gain.value = MUSIC_VOL; musicBus.connect(master);
+      const n = AC.sampleRate * 2; noiseBuf = AC.createBuffer(1, n, AC.sampleRate);
+      const d = noiseBuf.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+    } catch (e) { AC = null; }
+  }
+  if (AC && AC.state === 'suspended') AC.resume().catch(() => {});
+}
+const ok = () => AC && AC.state === 'running';
+
+function env(g, t, a, peak, dur) { g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); }
+function noise(t, dur, type, f0, f1, vol, q, bus) {
+  const s = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain();
+  s.buffer = noiseBuf; f.type = type; f.Q.value = q || 0.8;
+  f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(Math.max(30, f1), t + dur);
+  env(g, t, 0.004, vol, dur); s.connect(f); f.connect(g); g.connect(bus || sfxBus);
+  s.start(t, Math.random(), dur + 0.05);
+}
+function tone(t, dur, type, f0, f1, vol, bus, a) {
+  const o = AC.createOscillator(), g = AC.createGain();
+  o.type = type; o.frequency.setValueAtTime(f0, t); if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+  env(g, t, a || 0.004, vol, dur); o.connect(g); g.connect(bus || sfxBus); o.start(t); o.stop(t + dur + 0.05);
+}
+
+// v: 0..1 loudness (callers scale by distance to the camera)
+export const sfx = {
+  cannon(v = 1) {
+    if (!ok() || v < 0.03) return; const t = AC.currentTime + Math.random() * 0.01;
+    tone(t, 0.45, 'sine', 120, 32, 0.9 * v);                 // body thump
+    noise(t, 0.5, 'lowpass', 2200, 120, 0.7 * v, 0.7);       // blast
+    noise(t, 0.05, 'highpass', 3000, 2000, 0.35 * v);        // crack of the charge
+    noise(t + 0.08, 1.1, 'lowpass', 500, 80, 0.18 * v);      // rolling tail
+  },
+  hit(v = 1) {
+    if (!ok() || v < 0.03) return; const t = AC.currentTime;
+    tone(t, 0.18, 'triangle', 160, 55, 0.7 * v);
+    noise(t, 0.22, 'bandpass', 1900, 700, 0.9 * v, 1.4);
+    noise(t + 0.01, 0.09, 'highpass', 5000, 3000, 0.3 * v);
+    for (let i = 0; i < 3; i++) noise(t + 0.04 + i * 0.05 + Math.random() * 0.03, 0.06, 'bandpass', 2600 + Math.random() * 1500, 1500, 0.22 * v, 3);   // splinters
+  },
+  splash(v = 1) {
+    if (!ok() || v < 0.03) return; const t = AC.currentTime;
+    noise(t, 0.45, 'bandpass', 700, 2600, 0.35 * v, 0.9); noise(t + 0.05, 0.3, 'highpass', 4000, 2500, 0.08 * v);
+  },
+  mast(v = 1) {
+    if (!ok() || v < 0.03) return; const t = AC.currentTime;
+    tone(t, 0.7, 'sawtooth', 110, 70, 0.12 * v, sfxBus, 0.08);    // creak
+    tone(t + 0.05, 0.6, 'sawtooth', 93, 61, 0.08 * v, sfxBus, 0.1);
+    noise(t + 0.75, 0.6, 'lowpass', 900, 100, 0.6 * v);            // crash into the sea
+  },
+  pickup() {
+    if (!ok()) return; const t = AC.currentTime;
+    [988, 1319, 1568].forEach((f, i) => tone(t + i * 0.045, 0.09, 'square', f, f, 0.06));
+  },
+  buff() {
+    if (!ok()) return; const t = AC.currentTime;
+    [523, 659, 784, 1047, 1319].forEach((f, i) => tone(t + i * 0.06, 0.16, 'square', f, f * 1.01, 0.07));
+    noise(t, 0.5, 'highpass', 6000, 9000, 0.05);
+  },
+  sink(v = 1) {
+    if (!ok() || v < 0.03) return; const t = AC.currentTime;
+    noise(t, 1.6, 'lowpass', 600, 60, 0.7 * v); tone(t, 1.2, 'sine', 70, 30, 0.6 * v);
+    for (let i = 0; i < 9; i++) { const f = 220 + Math.random() * 300; tone(t + 0.3 + i * 0.13, 0.07, 'sine', f, f * 2, 0.15 * v); }
+  },
+  explode(v = 1) {
+    if (!ok() || v < 0.03) return; const t = AC.currentTime;
+    tone(t, 0.8, 'sine', 90, 25, 1.0 * v); noise(t, 1.4, 'lowpass', 3000, 60, 0.9 * v, 0.6);
+  },
+  roar(v = 1) {
+    if (!ok()) return; const t = AC.currentTime;
+    const o = AC.createOscillator(), lfo = AC.createOscillator(), lg = AC.createGain(), g = AC.createGain(), f = AC.createBiquadFilter();
+    o.type = 'sawtooth'; o.frequency.setValueAtTime(70, t); o.frequency.exponentialRampToValueAtTime(42, t + 1.6);
+    lfo.frequency.value = 9; lg.gain.value = 12; lfo.connect(lg); lg.connect(o.frequency);
+    f.type = 'lowpass'; f.frequency.value = 500; env(g, t, 0.2, 0.35 * v, 1.7);
+    o.connect(f); f.connect(g); g.connect(sfxBus); o.start(t); lfo.start(t); o.stop(t + 1.8); lfo.stop(t + 1.8);
+    noise(t, 1.6, 'bandpass', 300, 150, 0.25 * v, 1.2);
+  },
+  slam(v = 1) { if (!ok()) return; const t = AC.currentTime; tone(t, 0.5, 'sine', 70, 28, 1.0 * v); noise(t, 0.9, 'lowpass', 1500, 80, 0.8 * v); noise(t + 0.05, 0.6, 'bandpass', 800, 2500, 0.3 * v); },
+  thunder() { if (!ok()) return; const t = AC.currentTime; noise(t, 0.15, 'highpass', 2000, 1500, 0.4); noise(t + 0.05, 2.6, 'lowpass', 500, 40, 0.8, 0.5); },
+  whirl() { if (!ok()) return; const t = AC.currentTime; noise(t, 2.0, 'bandpass', 200, 900, 0.3, 2); },
+  clash() { if (!ok()) return; const t = AC.currentTime; const f = 1400 + Math.random() * 800; tone(t, 0.12, 'square', f, f * 0.98, 0.05); tone(t, 0.12, 'square', f * 1.33, f * 1.3, 0.04); noise(t, 0.05, 'highpass', 6000, 4000, 0.12); },
+  horn() { if (!ok()) return; const t = AC.currentTime; tone(t, 0.9, 'sawtooth', 147, 147, 0.12, sfxBus, 0.06); tone(t, 0.9, 'sawtooth', 220, 220, 0.08, sfxBus, 0.06); },
+  zap(v = 1) {                                     // a lightning bolt: hard crack, then the roll
+    if (!ok()) return; const t = AC.currentTime;
+    noise(t, 0.08, 'highpass', 7000, 4000, 0.7 * v); tone(t, 0.12, 'sawtooth', 900, 120, 0.25 * v);
+    noise(t + 0.04, 0.35, 'bandpass', 2500, 600, 0.6 * v, 0.7); noise(t + 0.12, 2.4, 'lowpass', 600, 40, 0.9 * v, 0.5);
+  },
+  charge() { if (!ok()) return; const t = AC.currentTime; tone(t, 1.0, 'sawtooth', 60, 260, 0.05, sfxBus, 0.6); noise(t, 1.0, 'highpass', 3000, 8000, 0.05); },
+  special(v = 1) { if (!ok()) return; const t = AC.currentTime; tone(t, 0.25, 'square', 330, 660, 0.08 * v); noise(t, 0.3, 'bandpass', 1200, 3000, 0.2 * v, 1.5); },
+  burn(v = 1) { if (!ok() || v < 0.05) return; const t = AC.currentTime; noise(t, 0.4, 'bandpass', 900, 1600, 0.12 * v, 0.6); },
+  click() { if (!ok()) return; tone(AC.currentTime, 0.05, 'square', 880, 880, 0.04); }
+};
+
+// ------------------------------------------------------------------ battle music
+// Chords (one per bar): Dm Dm C C | Bb C Dm A | Dm Dm F C | Bb Gm A Dm. Melody in eighth notes; '-' holds, null rests.
+const _ = null, h = '-';
+const MEL = [
+  [69, h, 74, 74, 72, 69], [65, h, 67, 69, h, _], [67, h, 72, 72, 70, 67], [64, h, 65, 67, h, _],
+  [65, h, 70, 70, 69, 67], [64, h, 67, 72, h, 70], [69, h, 65, 62, h, 65], [64, h, 61, 69, h, _],
+  [74, h, 74, 76, 77, 76], [74, h, 69, 65, h, 69], [72, h, 72, 74, 72, 69], [67, h, 64, 60, h, 64],
+  [65, 67, 69, 70, h, 74], [74, h, 70, 67, h, 70], [69, h, 76, 73, h, 69], [74, h, h, h, _, _]
+];
+const ROOT = [38, 38, 36, 36, 34, 36, 38, 33, 38, 38, 41, 36, 34, 43, 33, 38];
+const CHORD = { 38: [62, 65, 69], 36: [60, 64, 67], 34: [58, 62, 65], 33: [57, 61, 64], 41: [60, 65, 69], 43: [58, 62, 67] };
+const EIGHTH = 0.19;
+const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
+let step = 0, nextT = 0, timerId = null;
+
+function voice(t, m, dur, type, vol, det) {
+  const o = AC.createOscillator(), g = AC.createGain(), f = AC.createBiquadFilter();
+  o.type = type; o.frequency.setValueAtTime(mtof(m), t); if (det) o.detune.setValueAtTime(det, t);
+  f.type = 'lowpass'; f.frequency.value = type === 'square' ? 2600 : 1800;
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.01); g.gain.setValueAtTime(vol, t + dur * 0.7); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  o.connect(f); f.connect(g); g.connect(musicBus); o.start(t); o.stop(t + dur + 0.02);
+}
+function schedule() {
+  if (!AC || !musicOn) return;
+  while (nextT < AC.currentTime + 0.25) {
+    const bar = Math.floor(step / 6) % 16, e = step % 6, t = nextT;
+    const mel = MEL[bar][e];
+    if (typeof mel === 'number') { let len = 1; while (e + len < 6 && MEL[bar][e + len] === h) len++; voice(t, mel, EIGHTH * len * 0.95, 'square', 0.07, 4); voice(t, mel + 12, EIGHTH * len * 0.6, 'triangle', 0.025); }
+    const root = ROOT[bar];
+    if (e === 0 || e === 3) voice(t, root, EIGHTH * 1.6, 'triangle', 0.22);
+    if (e === 2 || e === 5) voice(t, root + 7, EIGHTH * 0.8, 'triangle', 0.14);
+    if (e === 1 || e === 2 || e === 4 || e === 5) for (const n of CHORD[root]) voice(t, n, EIGHTH * 0.4, 'square', 0.018);
+    // drums
+    if (e === 0) { tone(t, 0.18, 'sine', 140, 45, 0.5, musicBus); }
+    if (e === 3) noise(t, 0.14, 'bandpass', 2200, 1200, 0.22, 0.9, musicBus);
+    noise(t, 0.03, 'highpass', 8000, 7000, e % 3 === 0 ? 0.07 : 0.035, 1, musicBus);
+    if (bar % 4 === 3 && e === 5) noise(t, 0.12, 'bandpass', 1800, 900, 0.18, 0.9, musicBus);
+    step++; nextT += EIGHTH;
+  }
+}
+export function startMusic() {
+  if (!AC || started) return; started = true;
+  nextT = AC.currentTime + 0.1; step = 0;
+  timerId = setInterval(schedule, 60);
+}
+export function setMusic(on) {
+  musicOn = on;
+  if (musicBus) musicBus.gain.setTargetAtTime(on ? MUSIC_VOL : 0, AC.currentTime, 0.1);
+  if (on && AC) nextT = Math.max(nextT, AC.currentTime + 0.05);
+}
+export function musicIsOn() { return musicOn; }
+export function stopMusic() { if (timerId) clearInterval(timerId); timerId = null; started = false; }

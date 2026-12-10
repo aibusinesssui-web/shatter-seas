@@ -1,0 +1,123 @@
+// net.js: a thin layer over the artifact's `room` capability.
+// Everyone in a named room publishes one presence object (~15 times a second); the game reads everyone's.
+let roomP = null;
+export function getRoom() {
+  if (!roomP) {
+    roomP = (window.claude && typeof window.claude.use === 'function')
+      ? Promise.resolve(window.claude.use('room')).catch(() => null)
+      : Promise.resolve(null);
+  }
+  return roomP;
+}
+
+export class Net {
+  constructor(room) { this.room = room; this.nr = null; this.peers = []; this.me = null; this.offs = []; this.onPeers = null; this.connected = true; this.last = null; }
+  async join(code) {
+    this.leave();
+    this.nr = await this.room.join('kp-' + code.toLowerCase());
+    this.offs.push(this.nr.onPeers((ch) => {
+      this.peers = ch.peers;
+      const mine = ch.peers.find((p) => p.sameTab); if (mine) this.me = mine.peer;
+      if (this.onPeers) this.onPeers();
+    }, () => { this.connected = false; }));
+    this.offs.push(this.nr.onConnection((c) => { this.connected = c; }));
+  }
+  others() { return this.peers.filter((p) => !p.sameTab); }
+  send(obj) {
+    if (!this.nr) return;
+    let s = JSON.stringify(obj);
+    if (s.length > 3900) {            // presence is capped at 4 KiB: shed the oldest history first
+      for (const sh of obj.sh || []) { sh.o = (sh.o || []).slice(-3); sh.vo = (sh.vo || []).slice(-1); }
+      s = JSON.stringify(obj);
+      if (s.length > 4000) return;
+    }
+    this.last = obj;
+    this.nr.presence(obj).catch(() => {});
+  }
+  leave() {
+    for (const f of this.offs) { try { f(); } catch (e) { /* gone */ } }
+    this.offs = [];
+    if (this.nr) { this.nr.leave().catch(() => {}); this.nr = null; }
+    this.peers = [];
+  }
+}
+
+// ------------------------------------------------------------------ PeerNet: the same interface over WebRTC (PeerJS),
+// for when the page is opened outside claude.ai. The room's creator is the hub: everyone sends their presence to
+// the host, and the host passes each one on to all the others (a star), so it behaves like the room above.
+const PEERJS_URL = 'https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js';
+let peerLib = null;
+export function loadPeerLib() {
+  if (!peerLib) peerLib = new Promise((res, rej) => {
+    if (window.Peer) { res(window.Peer); return; }
+    const s = document.createElement('script'); s.src = PEERJS_URL; s.async = true;
+    s.onload = () => (window.Peer ? res(window.Peer) : rej(new Error('peerjs missing')));
+    s.onerror = () => { peerLib = null; rej(new Error('peerjs load failed')); };
+    document.head.appendChild(s);
+  });
+  return peerLib;
+}
+export const peerSupported = () => typeof RTCPeerConnection === 'function';
+const hostId = (code) => 'kpvoxel-' + code.toLowerCase();
+
+export class PeerNet {
+  constructor() { this.peer = null; this.conns = new Map(); this.pres = new Map(); this.peers = []; this.me = null; this.connected = false; this.isHost = false; this.hostConn = null; this.mine = {}; this.onPeers = null; this.p2p = true; }
+  get nr() { return this.peer; }
+  async join(code, host) {
+    const Peer = await loadPeerLib();
+    this.isHost = host;
+    const peer = host ? new Peer(hostId(code)) : new Peer();
+    this.peer = peer;
+    await new Promise((res, rej) => {
+      const to = setTimeout(() => rej({ code: 'timeout' }), 12000);
+      peer.on('open', (id) => { clearTimeout(to); this.me = id; res(); });
+      peer.on('error', (e) => { clearTimeout(to); rej({ code: e && e.type || 'error' }); });
+    });
+    peer.on('error', () => { /* reported through connection state */ });
+    peer.on('disconnected', () => { try { peer.reconnect(); } catch (e) { /* closed */ } });
+    if (host) { peer.on('connection', (c) => c.on('open', () => this.adopt(c))); this.connected = true; }
+    else {
+      const c = peer.connect(hostId(code), { reliable: true, serialization: 'json' });
+      await new Promise((res, rej) => {
+        const to = setTimeout(() => rej({ code: 'peer-unavailable' }), 12000);
+        c.on('open', () => { clearTimeout(to); res(); });
+        c.on('error', () => { clearTimeout(to); rej({ code: 'peer-unavailable' }); });
+        peer.on('error', (e) => { clearTimeout(to); rej({ code: e && e.type || 'error' }); });
+      });
+      this.hostConn = c; this.adopt(c); this.connected = true;
+    }
+    this.rebuild();
+  }
+  adopt(c) {
+    this.conns.set(c.peer, c);
+    c.on('data', (m) => this.onData(c, m));
+    c.on('close', () => {
+      this.conns.delete(c.peer);
+      if (this.isHost) { this.pres.delete(c.peer); this.broadcast({ t: 'bye', peer: c.peer }); }
+      else { this.connected = false; this.pres.clear(); }
+      this.rebuild();
+    });
+  }
+  onData(c, m) {
+    if (!m || typeof m !== 'object' || typeof m.t !== 'string') return;
+    if (m.t === 'p' && m.p && typeof m.p === 'object') {
+      const from = this.isHost ? c.peer : String(m.peer || '');
+      if (!from || from === this.me) return;
+      this.pres.set(from, m.p);
+      if (this.isHost) this.broadcast({ t: 'p', peer: from, p: m.p }, c.peer);
+      this.rebuild();
+    } else if (m.t === 'bye' && !this.isHost) { this.pres.delete(String(m.peer)); this.rebuild(); }
+  }
+  broadcast(msg, except) { for (const [id, c] of this.conns) if (id !== except && c.open) { try { c.send(msg); } catch (e) { /* closing */ } } }
+  rebuild() {
+    this.peers = [{ peer: this.me, presence: this.mine, sameTab: true }].concat(Array.from(this.pres, ([peer, p]) => ({ peer, presence: p, sameTab: false })));
+    if (this.onPeers) this.onPeers();
+  }
+  others() { return this.peers.filter((p) => !p.sameTab); }
+  send(obj) {
+    this.mine = obj; if (this.peers[0]) this.peers[0].presence = obj;
+    if (this.isHost) this.broadcast({ t: 'p', peer: this.me, p: obj });
+    else if (this.hostConn && this.hostConn.open) { try { this.hostConn.send({ t: 'p', p: obj }); } catch (e) { /* closing */ } }
+  }
+  leave() { try { if (this.peer) this.peer.destroy(); } catch (e) { /* gone */ } this.peer = null; this.conns.clear(); this.pres.clear(); this.peers = []; this.connected = false; }
+}
