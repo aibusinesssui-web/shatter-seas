@@ -44,19 +44,26 @@ function buildMood() {
   const swirlF = AC.createBiquadFilter(); swirlF.type = 'bandpass'; swirlF.frequency.value = 300; swirlF.Q.value = 3;
   const swirlG = AC.createGain(); swirlG.gain.value = 0; rum.connect(swirlF); swirlF.connect(swirlG); swirlG.connect(out);
   const sw = AC.createOscillator(), swG = AC.createGain(); sw.frequency.value = 0.35; swG.gain.value = 180; sw.connect(swG); swG.connect(swirlF.frequency); sw.start();
-  moodNodes = { droneG, lfo, lfoG, rumG, swirlG, oscs };
+  // a dark brass pad (D minor with a low A), slowly opening and closing
+  const padG = AC.createGain(); padG.gain.value = 0; const padF = AC.createBiquadFilter(); padF.type = 'lowpass'; padF.frequency.value = 420; padF.Q.value = 2;
+  padF.connect(padG); padG.connect(out);
+  [73.42, 87.31, 110, 55].forEach((f, i) => { const o = AC.createOscillator(); o.type = 'sawtooth'; o.frequency.value = f; o.detune.value = (i - 1.5) * 6; o.connect(padF); o.start(); });
+  const pl = AC.createOscillator(), plG = AC.createGain(); pl.frequency.value = 0.12; plG.gain.value = 220; pl.connect(plG); plG.connect(padF.frequency); pl.start();
+  moodNodes = { droneG, lfo, lfoG, rumG, swirlG, oscs, padG };
 }
 export function setMood(m) {
   if (!moodNodes) return;
   Object.assign(mood, m);
   const on = musicOn ? 1 : 0, t = AC.currentTime, k = 0.6;
   const threat = Math.max(mood.storm, mood.kraken, mood.whirl, mood.navy);
-  moodNodes.droneG.gain.setTargetAtTime(on * (0.16 * mood.storm + 0.22 * mood.kraken + 0.1 * mood.whirl + 0.08 * mood.navy), t, k);
-  moodNodes.rumG.gain.setTargetAtTime(on * (0.35 * mood.storm + 0.12 * mood.kraken), t, k);
-  moodNodes.swirlG.gain.setTargetAtTime(on * 0.06 * mood.whirl, t, k);
+  moodNodes.droneG.gain.setTargetAtTime(on * (0.38 * mood.storm + 0.5 * mood.kraken + 0.25 * mood.whirl + 0.2 * mood.navy), t, k);
+  moodNodes.rumG.gain.setTargetAtTime(on * (0.8 * mood.storm + 0.25 * mood.kraken), t, k);
+  moodNodes.swirlG.gain.setTargetAtTime(on * 0.16 * mood.whirl, t, k);
+  moodNodes.padG.gain.setTargetAtTime(on * (0.05 * mood.storm + 0.06 * mood.kraken + 0.04 * mood.whirl + 0.035 * mood.navy), t, k);
+  musicBus.gain.setTargetAtTime(on * MUSIC_VOL * (1 + 0.5 * threat), t, k);                   // the band plays louder over the threat
   moodNodes.lfoG.gain.setTargetAtTime(0.7 * mood.kraken + 0.35 * mood.storm, t, k);           // the drone pulses like a heartbeat under the kraken
   moodNodes.lfo.frequency.setTargetAtTime(mood.kraken > 0.3 ? 1.1 : 0.18, t, k);
-  if (mlp) mlp.frequency.setTargetAtTime(3200 - 1800 * threat, t, k);                       // the tune goes darker and muffled
+  if (mlp) mlp.frequency.setTargetAtTime(3200 - 2300 * threat, t, k);                       // the tune goes darker and muffled
 }
 
 function env(g, t, a, peak, dur) { g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); }
@@ -138,6 +145,16 @@ export const sfx = {
     noise(t + 0.9, 1.0, 'highpass', 5000, 9000, 0.05);
   },
   pop() { if (!ok()) return; const t = AC.currentTime; tone(t, 0.25, 'sine', 300, 900, 0.06); noise(t + 0.05, 0.5, 'highpass', 4000, 2000, 0.06); },
+  sting(kind) {                                 // a low brass chord that swells when a threat arrives
+    if (!ok() || !musicOn) return; const t = AC.currentTime, root = { storm: 73.42, kraken: 61.74, whirl: 82.41, navy: 98 }[kind] || 73.42;
+    for (const [m, v] of [[1, 0.12], [1.5, 0.09], [2, 0.08], [2.38, 0.05]]) {
+      const o = AC.createOscillator(), g = AC.createGain(), f = AC.createBiquadFilter(); o.type = 'sawtooth'; o.frequency.value = root * m;
+      f.type = 'lowpass'; f.frequency.setValueAtTime(200, t); f.frequency.linearRampToValueAtTime(1400, t + 0.5); f.frequency.linearRampToValueAtTime(300, t + 2.2);
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(v, t + 0.25); g.gain.linearRampToValueAtTime(0, t + 2.4);
+      o.connect(f); f.connect(g); g.connect(master); o.start(t); o.stop(t + 2.5);
+    }
+    tone(t, 1.2, 'sine', 70, 30, 0.8, sfxBus, 0.01);
+  },
   horn() { if (!ok()) return; const t = AC.currentTime; tone(t, 0.9, 'sawtooth', 147, 147, 0.12, sfxBus, 0.06); tone(t, 0.9, 'sawtooth', 220, 220, 0.08, sfxBus, 0.06); },
   zap(v = 1) {                                     // a lightning bolt: hard crack, then the roll
     if (!ok()) return; const t = AC.currentTime;
@@ -190,9 +207,14 @@ function schedule() {
     if (e === 3) noise(t, 0.16, 'bandpass', 2200, 1200, 0.16, 0.9, musicBus, 0.01);
     if (bar % 4 === 3 && e === 5) noise(t, 0.14, 'bandpass', 1800, 900, 0.13, 0.9, musicBus, 0.01);
     // threat drums: storm = timpani on every beat with a roll into the bar; kraken = a slow double heartbeat; navy = a marching snare
-    if (mood.storm > 0.3) { if (e === 0 || e === 3) tone(t, 0.5, 'sine', 110, 55, 0.55 * mood.storm, musicBus, 0.01); if (e === 5 && bar % 2) for (let r = 0; r < 3; r++) tone(t + r * 0.05, 0.25, 'sine', 120, 70, 0.3 * mood.storm, musicBus, 0.01); }
-    if (mood.kraken > 0.3 && e % 3 === 0) { tone(t, 0.35, 'sine', 80, 38, 0.7 * mood.kraken, musicBus, 0.01); tone(t + 0.16, 0.3, 'sine', 70, 35, 0.45 * mood.kraken, musicBus, 0.01); }
-    if (mood.navy > 0.3) noise(t, 0.09, 'bandpass', 1500, 1100, (e % 3 === 0 ? 0.12 : 0.06) * mood.navy, 1.2, musicBus, 0.012);
+    if (mood.storm > 0.3) {                    // storm: big timpani on every beat, a roll into each bar, and thunder hits on the downbeat
+      if (e === 0 || e === 3) tone(t, 0.6, 'sine', 120, 50, 1.1 * mood.storm, musicBus, 0.01);
+      if (e === 5) for (let r = 0; r < 4; r++) tone(t + r * 0.045, 0.3, 'sine', 130, 70, 0.55 * mood.storm, musicBus, 0.01);
+      if (e === 0 && bar % 2 === 0) noise(t, 0.9, 'lowpass', 500, 60, 0.5 * mood.storm, 0.6, musicBus, 0.02);
+    }
+    if (mood.kraken > 0.3 && e % 3 === 0) { tone(t, 0.4, 'sine', 80, 36, 1.4 * mood.kraken, musicBus, 0.01); tone(t + 0.17, 0.35, 'sine', 70, 33, 1.0 * mood.kraken, musicBus, 0.01); }
+    if (mood.whirl > 0.3 && e === 0) tone(t, EIGHTH * 6, 'triangle', 220, 110, 0.25 * mood.whirl, musicBus, 0.3);
+    if (mood.navy > 0.3) { noise(t, 0.1, 'bandpass', 1500, 1100, (e % 3 === 0 ? 0.3 : 0.15) * mood.navy, 1.2, musicBus, 0.012); if (e === 0 || e === 3) tone(t, 0.3, 'sine', 100, 45, 0.9 * mood.navy, musicBus, 0.01); }
     step++; nextT += EIGHTH;
   }
 }

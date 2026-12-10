@@ -76,7 +76,11 @@
   #banner.on { opacity: 1; transform: scale(1) skewX(-6deg); }
   #toast { position: fixed; left: 0; right: 0; top: 40%; text-align: center; font-size: clamp(16px, 4vh, 26px); pointer-events: none; opacity: 0; transition: opacity .2s; text-shadow: 2px 2px 0 var(--deep), -1px -1px 0 var(--deep); }
   #boardbox { display: none; position: fixed; left: 50%; bottom: 18%; transform: translateX(-50%); width: min(380px, 72vw); text-align: center; font-family: var(--disp); font-size: 20px; color: var(--brass3); padding: 10px 14px 12px; }
-  #boardbox .tug { height: 14px; background: #3c74d6; box-shadow: 0 0 0 2px var(--deep); margin-top: 6px; } #boardbox .tug u { display: block; height: 100%; background: #ff6f63; text-decoration: none; transition: width .1s; }
+  #boardbox .tug { position: relative; height: 22px; background: #1a2433; box-shadow: 0 0 0 2px var(--deep), inset 0 0 0 2px rgba(255,255,255,.08); margin-top: 6px; }
+  #boardbox .tug u { display: block; height: 100%; background: #ff6f63; text-decoration: none; transition: width .12s; box-shadow: inset 0 -5px 0 rgba(0,0,0,.25), inset 0 3px 0 rgba(255,255,255,.3); }
+  #boardbox .tug::after { content: ""; position: absolute; left: 50%; top: -6px; bottom: -6px; width: 3px; margin-left: -1px; background: #fff0b8; box-shadow: 0 0 0 1px #05101c; }
+  #boardbox .tug .mark { position: absolute; left: calc(50% + 8px); top: 50%; transform: translateY(-50%); font-family: var(--pix); font-size: 11px; color: rgba(255,240,184,.7); }
+  #tug-v { font-size: 24px; } .tug-n { display: flex; justify-content: space-between; align-items: center; margin-top: 5px; font-family: var(--pix); font-size: 13px; color: var(--dim); } .tug-n b { font-size: 18px; color: var(--brass3); font-weight: 400; }
   #b-special { --c: #ffae2a; position: fixed; right: 14px; bottom: 14px; z-index: 3; width: 88px; height: 88px; padding: 0; display: grid; place-content: center; justify-items: center; gap: 2px; color: var(--deep); background: radial-gradient(circle at 35% 30%, #fff8, transparent 45%), var(--c);
     box-shadow: 0 0 0 3px var(--deep), 0 0 0 5px var(--c), 0 0 18px var(--c), inset 0 -6px 0 rgba(0,0,0,.25); clip-path: polygon(30% 0, 70% 0, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0 70%, 0 30%); font-size: 13px; animation: pulse 1.2s ease-in-out infinite; }
   #b-special { border-radius: 50%; clip-path: none; width: 104px; height: 104px; gap: 0; background: radial-gradient(circle at 50% 42%, color-mix(in srgb, var(--c) 60%, #fff) 0 18%, var(--c) 45%, color-mix(in srgb, var(--c) 45%, #05101c) 72%);
@@ -192,7 +196,7 @@
   <div id="timer" class="plate num">3:00</div>
   <div id="rside"><div id="mm" class="plate"><canvas id="minimap" width="150" height="100"></canvas></div><div id="board" class="plate"></div></div>
   <div id="feed"></div>
-  <div id="boardbox" class="plate"><div id="tap-left">右側を連打！</div><div class="tug"><u id="tap-me" style="width:50%"></u></div></div>
+  <div id="boardbox" class="plate"><div id="tug-v">互角！</div><div class="tug"><u id="tap-me" style="width:50%"></u><span class="mark">勝ち</span></div><div class="tug-n"><b id="tug-me" class="num">0</b><span id="tap-left">右側を連打！</span><b id="tug-op" class="num">0</b></div></div>
 </div>
 <div id="danger"></div>
 <div id="zones"><div>ドラッグで移動</div><div>タップで攻撃</div></div>
