@@ -1,7 +1,8 @@
 // audio.js: every sound is synthesised with WebAudio (no files).
 // Effects go through a compressor for punch; the battle music is an original 16-bar tune in D minor, 6/8,
 // played by a small look-ahead sequencer (bass, lead, chord stabs, drums).
-let AC = null, master = null, sfxBus = null, musicBus = null, noiseBuf = null;
+let AC = null, master = null, sfxBus = null, musicBus = null, noiseBuf = null, mlp = null, moodNodes = null;
+const mood = { storm: 0, kraken: 0, whirl: 0, navy: 0 };
 let musicOn = true, started = false;
 const MUSIC_VOL = 0.13;   // battle music sits well under the effects
 const PITCH = 0.7;        // every effect is pitched down by this factor (about six semitones)
@@ -17,15 +18,46 @@ export function unlockAudio() {
       sfxBus = AC.createGain(); sfxBus.gain.value = 0.9; sfxBus.connect(master);
       // the music passes one gentle low-pass so square-wave edges never sound gritty under the effects
       musicBus = AC.createGain(); musicBus.gain.value = MUSIC_VOL;
-      const mlp = AC.createBiquadFilter(); mlp.type = 'lowpass'; mlp.frequency.value = 3200; mlp.Q.value = 0.5;
+      mlp = AC.createBiquadFilter(); mlp.type = 'lowpass'; mlp.frequency.value = 3200; mlp.Q.value = 0.5;
       musicBus.connect(mlp); mlp.connect(master);
       const n = AC.sampleRate * 2; noiseBuf = AC.createBuffer(1, n, AC.sampleRate);
       const d = noiseBuf.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+      buildMood();
     } catch (e) { AC = null; }
   }
   if (AC && AC.state === 'suspended') AC.resume().catch(() => {});
 }
 const ok = () => AC && AC.state === 'running';
+
+// ------------------------------------------------------------------ mood layer: deep sound under the music during the sea's threats
+// A sub-bass drone (D1 + A1, slowly swelling), a low rumble (filtered noise) and a slow tremolo. They always run silent;
+// setMood() fades them in and darkens the music, and the sequencer adds war drums for the threat in play.
+function buildMood() {
+  const out = AC.createGain(); out.gain.value = 1; out.connect(master);
+  const droneG = AC.createGain(); droneG.gain.value = 0;
+  const trem = AC.createGain(); trem.gain.value = 1; droneG.connect(trem); trem.connect(out);
+  const lfo = AC.createOscillator(), lfoG = AC.createGain(); lfo.frequency.value = 0.18; lfoG.gain.value = 0; lfo.connect(lfoG); lfoG.connect(trem.gain); lfo.start();
+  const oscs = [36.71, 55, 73.42].map((f, i) => { const o = AC.createOscillator(), g = AC.createGain(); o.type = i === 2 ? 'triangle' : 'sine'; o.frequency.value = f; g.gain.value = [1, 0.6, 0.18][i]; o.connect(g); g.connect(droneG); o.start(); return o; });
+  const rum = AC.createBufferSource(); rum.buffer = noiseBuf; rum.loop = true;
+  const rumF = AC.createBiquadFilter(); rumF.type = 'lowpass'; rumF.frequency.value = 130; rumF.Q.value = 0.7;
+  const rumG = AC.createGain(); rumG.gain.value = 0; rum.connect(rumF); rumF.connect(rumG); rumG.connect(out); rum.start();
+  const swirlF = AC.createBiquadFilter(); swirlF.type = 'bandpass'; swirlF.frequency.value = 300; swirlF.Q.value = 3;
+  const swirlG = AC.createGain(); swirlG.gain.value = 0; rum.connect(swirlF); swirlF.connect(swirlG); swirlG.connect(out);
+  const sw = AC.createOscillator(), swG = AC.createGain(); sw.frequency.value = 0.35; swG.gain.value = 180; sw.connect(swG); swG.connect(swirlF.frequency); sw.start();
+  moodNodes = { droneG, lfo, lfoG, rumG, swirlG, oscs };
+}
+export function setMood(m) {
+  if (!moodNodes) return;
+  Object.assign(mood, m);
+  const on = musicOn ? 1 : 0, t = AC.currentTime, k = 0.6;
+  const threat = Math.max(mood.storm, mood.kraken, mood.whirl, mood.navy);
+  moodNodes.droneG.gain.setTargetAtTime(on * (0.16 * mood.storm + 0.22 * mood.kraken + 0.1 * mood.whirl + 0.08 * mood.navy), t, k);
+  moodNodes.rumG.gain.setTargetAtTime(on * (0.35 * mood.storm + 0.12 * mood.kraken), t, k);
+  moodNodes.swirlG.gain.setTargetAtTime(on * 0.06 * mood.whirl, t, k);
+  moodNodes.lfoG.gain.setTargetAtTime(0.7 * mood.kraken + 0.35 * mood.storm, t, k);           // the drone pulses like a heartbeat under the kraken
+  moodNodes.lfo.frequency.setTargetAtTime(mood.kraken > 0.3 ? 1.1 : 0.18, t, k);
+  if (mlp) mlp.frequency.setTargetAtTime(3200 - 1800 * threat, t, k);                       // the tune goes darker and muffled
+}
 
 function env(g, t, a, peak, dur) { g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); }
 function noise(t, dur, type, f0, f1, vol, q, bus, atk) {
@@ -157,6 +189,10 @@ function schedule() {
     if (e === 0) tone(t, 0.2, 'sine', 140, 45, 0.5, musicBus, 0.008);
     if (e === 3) noise(t, 0.16, 'bandpass', 2200, 1200, 0.16, 0.9, musicBus, 0.01);
     if (bar % 4 === 3 && e === 5) noise(t, 0.14, 'bandpass', 1800, 900, 0.13, 0.9, musicBus, 0.01);
+    // threat drums: storm = timpani on every beat with a roll into the bar; kraken = a slow double heartbeat; navy = a marching snare
+    if (mood.storm > 0.3) { if (e === 0 || e === 3) tone(t, 0.5, 'sine', 110, 55, 0.55 * mood.storm, musicBus, 0.01); if (e === 5 && bar % 2) for (let r = 0; r < 3; r++) tone(t + r * 0.05, 0.25, 'sine', 120, 70, 0.3 * mood.storm, musicBus, 0.01); }
+    if (mood.kraken > 0.3 && e % 3 === 0) { tone(t, 0.35, 'sine', 80, 38, 0.7 * mood.kraken, musicBus, 0.01); tone(t + 0.16, 0.3, 'sine', 70, 35, 0.45 * mood.kraken, musicBus, 0.01); }
+    if (mood.navy > 0.3) noise(t, 0.09, 'bandpass', 1500, 1100, (e % 3 === 0 ? 0.12 : 0.06) * mood.navy, 1.2, musicBus, 0.012);
     step++; nextT += EIGHTH;
   }
 }
@@ -169,6 +205,7 @@ export function setMusic(on) {
   musicOn = on;
   if (musicBus) musicBus.gain.setTargetAtTime(on ? MUSIC_VOL : 0, AC.currentTime, 0.1);
   if (on && AC) nextT = Math.max(nextT, AC.currentTime + 0.05);
+  setMood({});
 }
 export function musicIsOn() { return musicOn; }
 export function stopMusic() { if (timerId) clearInterval(timerId); timerId = null; started = false; }

@@ -6,13 +6,13 @@
 import * as THREE from 'three';
 import { Grid, hash3, rng, meshGrid } from './voxel.js';
 import { TYPES, TYPE_KEYS, buildShip, SHIP_HEX, WORLD_HEX, CREWS, GLOW_IDS, buildIsland, buildRock, buildTentacle, buildBarrel, buildCrate, VI } from './designs.js';
-import { sfx, unlockAudio, startMusic, setMusic, musicIsOn } from './audio.js';
+import { sfx, unlockAudio, startMusic, setMusic, musicIsOn, setMood } from './audio.js';
 import { Net, getRoom, PeerNet, peerSupported } from './net.js';
 window.__started = true;
 
 // ------------------------------------------------------------------ tuning
 const CH = 16;   // hull mesh slab length in voxels
-const CPU_LV = [ { gap: [0.9, 1.8], arc: 0.35, err: 4.5, smart: false }, { gap: [0.35, 0.9], arc: 0.55, err: 1.6, smart: true }, { gap: [0.15, 0.4], arc: 0.75, err: 0.3, smart: true } ];
+const CPU_LV = [ { gap: [1.4, 2.4], arc: 0.3, err: 4.5, smart: false, close: 0.95, hunt: false }, { gap: [0.4, 0.9], arc: 0.55, err: 1.4, smart: true, close: 0.62, hunt: false }, { gap: [0.15, 0.35], arc: 0.8, err: 0.3, smart: true, close: 0.48, hunt: true } ];
 const ballSpeedOf = (st) => Math.sqrt(st.range * 18) * 1.02;   // the speed whose 45-degree shot just reaches the type's range
 const V = 0.2, G = 18, BALL_SPEED = 24, FH = 28, PITCH = 52 * Math.PI / 180;
 const MATCH_TIME = 180, RESPAWN_T = 4.5, STEP = 1 / 60, BUFF_T = 12, MAX_SHIPS = 6;
@@ -485,7 +485,7 @@ function fire(s, side, kind = 0) {
   if (foe) {
     const d = Math.hypot(foe.x - s.x, foe.z - s.z), R = s.st.range, lead = foe.fwd().multiplyScalar(foe.v * d / ballSpeedOf(s.st) * 1.05);
     const err = s.cpu && !s.npc ? CPU_LV[cpuLevel].err : s.npc ? 1.2 : 0;
-    tx = r2(foe.x + lead.x + rnd(-err, err)); tz = r2(foe.z + lead.z + rnd(-err, err)); ty = r2((kind === 2 ? 4.2 : d < R * 0.55 ? -0.15 : d < R * 0.85 ? 0.6 : 4.2) - foe.sink);   // close: waterline, middle: hull, far: rigging   // close: waterline, middle: hull, far: rigging
+    tx = r2(foe.x + lead.x + rnd(-err, err)); tz = r2(foe.z + lead.z + rnd(-err, err)); ty = r2((kind === 2 ? 4.2 : d < R * 0.7 ? -0.15 : d < R * 0.9 ? 0.6 : 4.2) - foe.sink);   // close: waterline, middle: hull, far: rigging   // close: waterline, middle: hull, far: rigging
   }
   const pow = s.st.power * (s.buffs.power > 0 ? 1.5 : 1);
   const vol = [++s.volSeq, side, r2(s.x), r2(s.z), r2(s.h), r2(s.v), tx, ty, tz, (Math.random() * 1e9) | 0, mask, Math.round(pow * 100), kind];
@@ -788,15 +788,25 @@ function playerInput() {
 function aiInput(s, dt) {
   const o = { thr: 0.8, turn: 0, target: null, fire: false };
   let foe = null, fd = 1e9;
-  for (const x of ships) if (x !== s && x.alive && !(s.npc && x.npc)) { const d = Math.hypot(x.x - s.x, x.z - s.z); if (d < fd) { fd = d; foe = x; } }
+  const LV = s.npc ? CPU_LV[1] : CPU_LV[cpuLevel];
+  let best = 1e9;
+  for (const x of ships) if (x !== s && x.alive && !(s.npc && x.npc)) {
+    const d = Math.hypot(x.x - s.x, x.z - s.z), hurt = x.sink / x.sinkAt + (1 - x.hullFrac());
+    const score = d * (LV.hunt ? 1 - Math.min(0.6, hurt * 0.8) : 1);          // strong CPUs go for the ship that is already sinking
+    if (score < best) { best = score; fd = d; foe = x; }
+  }
   const head = (x, z) => Math.atan2(-(z - s.z), x - s.x);
   let want = s.h;
-  if (foe) { const a = head(foe.x, foe.z), rel = wrap(a - s.h); want = a - (rel >= 0 ? 1 : -1) * (fd > 22 ? 0.45 : fd < 9 ? 2.2 : Math.PI / 2); }
+  if (foe) {
+    // close to the distance this level fights at (near enough to hit the waterline), then turn the broadside on
+    const pref = Math.max(8, s.st.range * LV.close), a = head(foe.x, foe.z), rel = wrap(a - s.h);
+    want = a - (rel >= 0 ? 1 : -1) * (fd > pref * 1.35 ? 0.35 : fd > pref * 1.1 ? 0.95 : fd < pref * 0.55 ? 2.2 : Math.PI / 2);
+  }
   // grab nearby buffs, and planks when hurt
   let goal = null, gd = 1e9;
   for (const it of items) { const d = Math.hypot(it.x - s.x, it.z - s.z); if (d < 24 && d < gd) { gd = d; goal = it; } }
   if (!goal && s.lost.length > 60 * s.size && fd > 12) for (const p of P.planks.items) { if (p.src === s && p.t < 8) continue; const d = Math.hypot(p.p.x - s.x, p.p.z - s.z); if (d < 20 && d < gd) { gd = d; goal = { x: p.p.x, z: p.p.z }; } }
-  if (goal && (fd > 11 || !foe)) want = head(goal.x, goal.z);
+  if (goal && (fd > s.st.range * 0.7 || !foe || s.sink / s.sinkAt > 0.5)) want = head(goal.x, goal.z);
   // flee threats
   for (const t of tentacles.values()) if (matchT < t.at && Math.hypot(t.x - s.x, t.z - s.z) < 6) want = head(s.x * 2 - t.x, s.z * 2 - t.z);
   if (evActive('whirl') && Math.hypot(ev.x - s.x, ev.z - s.z) < 13) want = head(s.x * 2 - ev.x, s.z * 2 - ev.z) + 0.5;
@@ -927,6 +937,11 @@ function update(dt) {
   }
   if (phase === 'play' || phase === 'end') updateEvents(dt);
   if (phase === 'end') endFx(dt);
+  moodT -= dt;
+  if (moodT <= 0) {                     // the music follows the sea: storm, kraken, whirlpool, navy patrol
+    moodT = 0.2; const on = phase === 'play';
+    setMood({ storm: on ? seaU.uStorm.value : 0, kraken: on && evActive('kraken') ? evRamp() : 0, whirl: on && evActive('whirl') ? evRamp() : 0, navy: on && evActive('navy') ? evRamp() : 0 });
+  }
   let repRebuilt = false;
   for (const s of ships.slice()) {
     s.rl[0] = Math.max(0, s.rl[0] - dt); s.rl[1] = Math.max(0, s.rl[1] - dt); s.shield = Math.max(0, s.shield - dt); s.flashT -= dt;
@@ -945,8 +960,8 @@ function update(dt) {
         collide(s);
         // water comes in through the holes over time (more holes, faster, but with diminishing returns) and the pumps
         // slowly take it out, so a waterline volley leaves seconds to repair or flee instead of sinking at once
-        const lr = s.leak / s.size, wreck = Math.max(0, 0.72 - s.hullFrac());
-        const inflow = s.sinkAt * (0.3 * lr / (lr + 120) + wreck * 0.7), drain = s.sinkAt * 0.06;
+        const lr = s.leak / s.size, wreck = Math.max(0, 0.8 - s.hullFrac());
+        const inflow = s.sinkAt * (0.5 * lr / (lr + 90) + wreck * 1.0), drain = s.sinkAt * 0.03;
         s.water = clamp((s.water || 0) + (inflow - drain) * dt, 0, s.sinkAt * 1.2);
         s.sink += (s.water - s.sink) * Math.min(1, dt * 2);
         if (s === me) { const f = s.sink / s.sinkAt; if (f > 0.6 && !s.warned) { s.warned = true; toast('浸水！ 木材を拾え', '#4fb3e8'); sfx.horn(); } if (f < 0.4) s.warned = false; }
@@ -1213,7 +1228,7 @@ function hud(dt) {
   scores().forEach((r, i) => { const row = document.createElement('div'); const rk = document.createElement('b'); rk.className = 'rk num'; rk.textContent = i + 1; const dot = document.createElement('i'); dot.className = 'dot'; dot.style.background = CREWS[r.crew].css; const n = document.createElement('span'); n.textContent = r.name; n.style.color = CREWS[r.crew].css; const k = document.createElement('b'); k.className = 'num'; k.textContent = r.k; row.append(rk, dot, n, k); if (me && r.id === me.id) row.className = 'you'; sb.appendChild(row); });
   const b = s.board;
   $('boardbox').style.display = b ? 'block' : 'none';
-  if (b) { const o = byId(b.with); const th = o ? boardTaps(o, s.id) : 0; $('tap-me').style.width = clamp(b.taps / (b.taps + th + 0.001), 0, 1) * 100 + '%'; $('tap-left').textContent = '右側を連打！ ' + Math.max(0, 3.4 - b.t).toFixed(1); }
+  if (b) { const o = byId(b.with); const th = o ? boardTaps(o, s.id) : 0; $('tap-me').style.width = clamp(b.taps / (b.taps + th + 0.001), 0, 1) * 100 + '%'; $('tap-me').style.background = CREWS[s.crew].css; $('tap-me').parentElement.style.background = '#1a2433'; $('tap-left').textContent = '右側を連打！ ' + Math.max(0, 3.4 - b.t).toFixed(1); }
 }
 
 // ------------------------------------------------------------------ online glue
@@ -1311,7 +1326,7 @@ function startMatch(seed) {
   touch.hd = null; banner('出航！'); sfx.horn();
   const hz = $('zones'); hz.classList.remove('on'); void hz.offsetWidth; hz.classList.add('on');
 }
-let endT = 0, winnerId = null, fwT = 0;
+let endT = 0, winnerId = null, fwT = 0, moodT = 0;
 function endMatch() { endSequence(scores().map((r) => [r.id, r.k])); }
 function endSequence(rk) {
   if (phase === 'end') return;
