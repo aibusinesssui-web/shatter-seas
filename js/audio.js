@@ -97,6 +97,12 @@ export const sfx = {
   thunder() { if (!ok()) return; const t = AC.currentTime; noise(t, 0.15, 'highpass', 2000, 1500, 0.4); noise(t + 0.05, 2.6, 'lowpass', 500, 40, 0.8, 0.5); },
   whirl() { if (!ok()) return; const t = AC.currentTime; noise(t, 2.0, 'bandpass', 200, 900, 0.3, 2); },
   clash() { if (!ok()) return; const t = AC.currentTime; const f = 1400 + Math.random() * 800; tone(t, 0.12, 'square', f, f * 0.98, 0.05); tone(t, 0.12, 'square', f * 1.33, f * 1.3, 0.04); noise(t, 0.05, 'highpass', 6000, 4000, 0.12); },
+  fanfare() {
+    if (!ok()) return; const t = AC.currentTime;
+    [[0, 294], [0.16, 370], [0.32, 440], [0.48, 587], [0.9, 587]].forEach(([d, f], i) => { tone(t + d, i === 4 ? 1.2 : 0.22, 'square', f, f, 0.07); tone(t + d, i === 4 ? 1.2 : 0.22, 'sawtooth', f / 2, f / 2, 0.05); });
+    noise(t + 0.9, 1.0, 'highpass', 5000, 9000, 0.05);
+  },
+  pop() { if (!ok()) return; const t = AC.currentTime; tone(t, 0.25, 'sine', 300, 900, 0.06); noise(t + 0.05, 0.5, 'highpass', 4000, 2000, 0.06); },
   horn() { if (!ok()) return; const t = AC.currentTime; tone(t, 0.9, 'sawtooth', 147, 147, 0.12, sfxBus, 0.06); tone(t, 0.9, 'sawtooth', 220, 220, 0.08, sfxBus, 0.06); },
   zap(v = 1) {                                     // a lightning bolt: hard crack, then the roll
     if (!ok()) return; const t = AC.currentTime;
