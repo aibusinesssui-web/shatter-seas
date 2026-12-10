@@ -574,7 +574,7 @@ function openWater(r, margin) {
 }
 
 // ------------------------------------------------------------------ the sea's threats: kraken, whirlpool, storm (scheduled by the host)
-let ev = null, nextEvT = 35, evSeq = 0;
+let ev = null, nextEvT = 35, evSeq = 0, evBag = [];
 const bolts = new Map();
 const EV_NAMES = { kraken: 'クラーケン出現！', whirl: '大渦が発生！', storm: '嵐と雷が来る！', navy: '海軍の巡視艦が来た！' };
 const tentGrid = buildTentacle(), VT = 0.2;
@@ -584,12 +584,13 @@ let seenEv = 0;
 function evActive(t) { return ev && ev.t === t && matchT >= ev.s && matchT < ev.s + ev.d; }
 function evRamp() { if (!ev) return 0; const a = clamp((matchT - ev.s) / 2.5, 0, 1), b = clamp((ev.s + ev.d - matchT) / 2.5, 0, 1); return Math.min(a, b); }
 function hostEvents(dt) {
-  if (matchT >= nextEvT && (!ev || matchT > ev.s + ev.d)) {
-    const r = Math.random, kinds = ['kraken', 'whirl', 'storm', 'navy'].filter((k) => !ev || k !== ev.t), t = kinds[(r() * kinds.length) | 0];
+  if (matchT >= nextEvT && matchT < MATCH_TIME - 15 && (!ev || matchT > ev.s + ev.d)) {
+    // every match deals all four threats once, in a shuffled order; only if time is left over does one repeat
+    const r = Math.random, kinds = ['kraken', 'whirl', 'storm', 'navy'].filter((k) => !ev || k !== ev.t), t = evBag.length ? evBag.shift() : kinds[(r() * kinds.length) | 0];
     const pos = openWater(r, 14);
-    ev = { i: ++evSeq, t, x: r2(pos.x), z: r2(pos.z), s: r2(matchT + 1), d: t === 'storm' ? 28 : t === 'whirl' ? 20 : t === 'navy' ? 45 : 22, w: r2(r() * 6.28), k: [] };
+    ev = { i: ++evSeq, t, x: r2(pos.x), z: r2(pos.z), s: r2(matchT + 1), d: t === 'storm' ? 28 : t === 'whirl' ? 20 : t === 'navy' ? 34 : 22, w: r2(r() * 6.28), k: [] };
     if (t === 'navy') spawnNavy();
-    nextEvT = matchT + ev.d + 30 + r() * 20;
+    nextEvT = matchT + 1 + ev.d + 10 + r() * 4;
   }
   if (ev && ev.t === 'navy' && matchT > ev.s + ev.d) for (const s of ships.slice()) if (s.npc) removeShip(s, true);
   if (evActive('storm') && matchT > ev.s + 3) {
@@ -1322,7 +1323,8 @@ function startMatch(seed) {
     if (mode === 'solo' ? i === 0 : r.o === (net && net.me)) me = s;
   });
   if (me) camT.set(me.x, 0, me.z);
-  matchT = 0; nextEvT = 40; nextItemT = 8; phase = 'play'; show(null);
+  matchT = 0; nextEvT = 20; nextItemT = 8;
+  evBag = ['kraken', 'whirl', 'storm', 'navy'].sort(() => Math.random() - 0.5); phase = 'play'; show(null);
   touch.hd = null; banner('出航！'); sfx.horn();
   const hz = $('zones'); hz.classList.remove('on'); void hz.offsetWidth; hz.classList.add('on');
 }
