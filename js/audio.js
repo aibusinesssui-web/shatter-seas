@@ -15,7 +15,10 @@ export function unlockAudio() {
       comp.threshold.value = -16; comp.knee.value = 10; comp.ratio.value = 4; comp.attack.value = 0.003; comp.release.value = 0.2;
       master = AC.createGain(); master.gain.value = 0.9; master.connect(comp); comp.connect(AC.destination);
       sfxBus = AC.createGain(); sfxBus.gain.value = 0.9; sfxBus.connect(master);
-      musicBus = AC.createGain(); musicBus.gain.value = MUSIC_VOL; musicBus.connect(master);
+      // the music passes one gentle low-pass so square-wave edges never sound gritty under the effects
+      musicBus = AC.createGain(); musicBus.gain.value = MUSIC_VOL;
+      const mlp = AC.createBiquadFilter(); mlp.type = 'lowpass'; mlp.frequency.value = 3200; mlp.Q.value = 0.5;
+      musicBus.connect(mlp); mlp.connect(master);
       const n = AC.sampleRate * 2; noiseBuf = AC.createBuffer(1, n, AC.sampleRate);
       const d = noiseBuf.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
     } catch (e) { AC = null; }
@@ -25,12 +28,12 @@ export function unlockAudio() {
 const ok = () => AC && AC.state === 'running';
 
 function env(g, t, a, peak, dur) { g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); }
-function noise(t, dur, type, f0, f1, vol, q, bus) {
+function noise(t, dur, type, f0, f1, vol, q, bus, atk) {
   const s = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain();
   s.buffer = noiseBuf; f.type = type; f.Q.value = q || 0.8;
   f0 *= PITCH; f1 *= PITCH;
   f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(Math.max(30, f1), t + dur);
-  env(g, t, 0.004, vol, dur); s.connect(f); f.connect(g); g.connect(bus || sfxBus);
+  env(g, t, atk || 0.004, vol, dur); s.connect(f); f.connect(g); g.connect(bus || sfxBus);
   s.start(t, Math.random(), dur + 0.05);
 }
 function tone(t, dur, type, f0, f1, vol, bus, a) {
@@ -133,13 +136,16 @@ let step = 0, nextT = 0, timerId = null;
 function voice(t, m, dur, type, vol, det) {
   const o = AC.createOscillator(), g = AC.createGain(), f = AC.createBiquadFilter();
   o.type = type; o.frequency.setValueAtTime(mtof(m + TRANSPOSE), t); if (det) o.detune.setValueAtTime(det, t);
-  f.type = 'lowpass'; f.frequency.value = type === 'square' ? 2600 : 1800;
-  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.01); g.gain.setValueAtTime(vol, t + dur * 0.7); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  o.connect(f); f.connect(g); g.connect(musicBus); o.start(t); o.stop(t + dur + 0.02);
+  f.type = 'lowpass'; f.frequency.value = type === 'square' ? 2200 : 1800;
+  const a = Math.min(0.015, dur * 0.25), r = Math.min(0.06, dur * 0.4);
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + a); g.gain.setValueAtTime(vol, t + dur - r); g.gain.linearRampToValueAtTime(0, t + dur);
+  o.connect(f); f.connect(g); g.connect(musicBus); o.start(t); o.stop(t + dur + 0.03);
 }
 function schedule() {
   if (!AC || !musicOn) return;
-  while (nextT < AC.currentTime + 0.25) {
+  // after a stall (tab in the background, a long frame) skip what is already late instead of starting notes in the past
+  if (nextT < AC.currentTime + 0.02) { const miss = Math.ceil((AC.currentTime + 0.05 - nextT) / EIGHTH); step += miss; nextT += miss * EIGHTH; }
+  while (nextT < AC.currentTime + 0.4) {
     const bar = Math.floor(step / 6) % 16, e = step % 6, t = nextT;
     const mel = MEL[bar][e];
     if (typeof mel === 'number') { let len = 1; while (e + len < 6 && MEL[bar][e + len] === h) len++; voice(t, mel, EIGHTH * len * 0.95, 'square', 0.07, 4); voice(t, mel + 12, EIGHTH * len * 0.6, 'triangle', 0.025); }
@@ -148,17 +154,16 @@ function schedule() {
     if (e === 2 || e === 5) voice(t, root + 7, EIGHTH * 0.8, 'triangle', 0.14);
     if (e === 1 || e === 2 || e === 4 || e === 5) for (const n of CHORD[root]) voice(t, n, EIGHTH * 0.4, 'square', 0.018);
     // drums
-    if (e === 0) { tone(t, 0.18, 'sine', 140, 45, 0.5, musicBus); }
-    if (e === 3) noise(t, 0.14, 'bandpass', 2200, 1200, 0.22, 0.9, musicBus);
-    noise(t, 0.03, 'highpass', 8000, 7000, e % 3 === 0 ? 0.07 : 0.035, 1, musicBus);
-    if (bar % 4 === 3 && e === 5) noise(t, 0.12, 'bandpass', 1800, 900, 0.18, 0.9, musicBus);
+    if (e === 0) tone(t, 0.2, 'sine', 140, 45, 0.5, musicBus, 0.008);
+    if (e === 3) noise(t, 0.16, 'bandpass', 2200, 1200, 0.16, 0.9, musicBus, 0.01);
+    if (bar % 4 === 3 && e === 5) noise(t, 0.14, 'bandpass', 1800, 900, 0.13, 0.9, musicBus, 0.01);
     step++; nextT += EIGHTH;
   }
 }
 export function startMusic() {
   if (!AC || started) return; started = true;
   nextT = AC.currentTime + 0.1; step = 0;
-  timerId = setInterval(schedule, 60);
+  timerId = setInterval(schedule, 50);
 }
 export function setMusic(on) {
   musicOn = on;
