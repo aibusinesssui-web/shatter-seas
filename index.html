@@ -3,26 +3,29 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>木っ端微塵 海賊船</title>
-<meta name="claude:search" content="A pixel-art 3D pirate ship battle made of voxels for up to six ships, online with friends by room code or against computer crews. Choose a brig, sloop, galleon, ghost ship, navy frigate or marines; hits knock real voxels off, masts topple, flooded hulls sink, and floating planks repair you. Buff barrels, special ammo crates, boarding fights, a kraken, whirlpools, lightning storms and a navy patrol appear during the three-minute match.">
-<meta name="theme-color" content="#081a2c">
+<title>砕海戦線 SHATTER SEAS</title>
+<meta name="claude:search" content="Shatter Seas, a pixel-art 3D pirate ship battle made of voxels for up to six ships, online with friends by room code or against computer crews. Choose a brig, sloop, galleon, ghost ship, navy frigate or marines; hits knock real voxels off, masts topple, flooded hulls sink, and floating planks repair you. Buff barrels, special ammo, boarding fights, a kraken, whirlpools, lightning storms and a navy patrol, with a minimap.">
+<meta name="theme-color" content="#05101c">
+<link rel="icon" type="image/png" href="icon-48.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=DotGothic16&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=DotGothic16&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet">
 <style>
-  /* VOICE: a loud arcade sea battle, brassy and proud
-     IDEA: a ship's brass instrument panel bolted over a pixel sea; every sign is a riveted plate
-     PICTURE: the live 3D sea, always running behind the plates
-     COLOUR and TYPE: abyss navy, polished brass, six crew colours; DotGothic16 for words, Silkscreen for numbers
-     LAYOUT: game full screen; your plate top left, clock top centre, ranks top right, special shot bottom right */
-  :root { --navy: #081a2c; --navy2: #0f2b45; --deep: #05111e; --brass: #e7b84a; --brass2: #a87c1a; --brass3: #fff0b8; --ink: #f6ecd2; --dim: #9fbad1; }
+  /* VOICE: a loud arcade sea battle, brassy and fierce
+     IDEA: a warship's brass instrument panel bolted over a burning pixel sea; the title is a hull plate split by a cannonball
+     PICTURE: the live 3D sea behind everything; a shattering logo with voxel shards on the title screen
+     COLOUR and TYPE: abyss navy, polished brass to fire orange, crew colours; Dela Gothic One for titles, DotGothic16 for words, Silkscreen for numbers
+     LAYOUT: game full screen; your plate top left, clock top centre, ranks top right, minimap bottom left, special shot bottom right */
   [hidden] { display: none !important; }
-  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--navy); overscroll-behavior: none; }
-  body { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; font-family: "DotGothic16", "Hiragino Sans", "Yu Gothic UI", Meiryo, sans-serif; color: var(--ink); }
-  canvas { display: block; width: 100vw; height: 100vh; touch-action: none; }
-  .num { font-family: "Silkscreen", "DotGothic16", monospace; }
+  :root { --navy: #081a2c; --deep: #05101c; --brass: #e7b84a; --brass2: #a87c1a; --brass3: #fff0b8; --fire: #ff7a2a; --ink: #f6ecd2; --dim: #9fbad1;
+    --disp: "Dela Gothic One", "DotGothic16", sans-serif; --pix: "DotGothic16", "Hiragino Sans", "Yu Gothic UI", Meiryo, sans-serif; --num: "Silkscreen", "DotGothic16", monospace; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--deep); overscroll-behavior: none; }
+  body { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; font-family: var(--pix); color: var(--ink); }
+  canvas#c { display: block; width: 100vw; height: 100vh; touch-action: none; }
+  .num { font-family: var(--num); }
   .sh { text-shadow: 2px 2px 0 var(--deep); }
-  /* riveted brass plate */
-  .plate { position: relative; background: linear-gradient(180deg, rgba(18, 46, 74, .94), rgba(8, 24, 42, .94)); border: 2px solid var(--brass); box-shadow: 0 0 0 2px var(--deep), inset 0 0 0 2px rgba(255, 240, 184, .12), 0 6px 0 rgba(0, 0, 0, .35);
+  .plate { position: relative; background: linear-gradient(180deg, rgba(18, 46, 74, .94), rgba(6, 20, 36, .95)); border: 2px solid var(--brass); box-shadow: 0 0 0 2px var(--deep), inset 0 0 0 2px rgba(255, 240, 184, .1), 0 6px 0 rgba(0, 0, 0, .35);
     clip-path: polygon(8px 0, calc(100% - 8px) 0, 100% 8px, 100% calc(100% - 8px), calc(100% - 8px) 100%, 8px 100%, 0 calc(100% - 8px), 0 8px); }
   .plate::before, .plate::after { content: ""; position: absolute; width: 4px; height: 4px; background: var(--brass3); box-shadow: 0 0 0 1px var(--brass2); top: 6px; }
   .plate::before { left: 6px; } .plate::after { right: 6px; }
@@ -31,123 +34,140 @@
   .slabel b { font-weight: 400; display: block; }
   .slabel i { display: block; width: 46px; height: 4px; margin: 2px auto 0; background: #23170f; box-shadow: 0 0 0 1px var(--deep); }
   .slabel u { display: block; height: 100%; background: #9be86a; text-decoration: none; }
-  .ilabel { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 4px; font-size: 12px; padding: 2px 6px 2px 3px; background: rgba(5, 17, 30, .82); border: 1px solid currentColor; white-space: nowrap; }
-  .ilabel i { width: 10px; height: 10px; box-shadow: 0 0 0 1px var(--deep); animation: blink 1s steps(2) infinite; }
+  .ilabel { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 4px; font-size: 12px; padding: 2px 6px 2px 3px; background: rgba(5, 16, 28, .85); border: 1px solid currentColor; white-space: nowrap; }
+  .ilabel svg, .chip svg, #b-special svg { width: 14px; height: 14px; shape-rendering: crispEdges; flex: none; }
   .ilabel::after { content: ""; position: absolute; left: 50%; bottom: -6px; margin-left: -5px; border: 5px solid transparent; border-top-color: currentColor; border-bottom: 0; }
   .ilabel.edge { opacity: .75; } .ilabel.edge::after { display: none; }
-  @keyframes blink { 50% { filter: brightness(1.6); } }
   #hud { display: none; pointer-events: none; }
-  #me { position: fixed; left: 8px; top: 8px; display: grid; gap: 4px; width: 210px; padding: 8px 12px 10px; font-size: 13px; }
+  #me { position: fixed; left: 8px; top: 8px; display: grid; gap: 4px; width: 200px; padding: 8px 12px 10px; font-size: 13px; }
   #me-name { font-size: 14px; padding-left: 8px; }
-  .gauge { display: grid; grid-template-columns: 2.6em 1fr; align-items: center; gap: 6px; font-size: 11px; color: var(--dim); }
+  .gauge { display: grid; grid-template-columns: 18px 1fr; align-items: center; gap: 6px; }
+  .gauge svg { width: 14px; height: 14px; shape-rendering: crispEdges; }
   .bar { height: 9px; background: #1b120a; box-shadow: 0 0 0 2px var(--deep), inset 0 2px 0 rgba(0,0,0,.4); position: relative; }
   .bar > i { position: absolute; inset: 0 auto 0 0; background: linear-gradient(180deg, #ffe08a, var(--brass) 60%, var(--brass2)); }
   .bar.leak > i { background: linear-gradient(180deg, #a8e2ff, #4fb3e8 60%, #2a78b0); }
-  .guns { display: grid; grid-template-columns: 2.6em 1fr 1fr; gap: 6px; align-items: center; font-size: 11px; color: var(--dim); }
+  .guns { display: grid; grid-template-columns: 18px 1fr 1fr; gap: 6px; align-items: center; }
   .guns span { height: 6px; background: #22344a; box-shadow: 0 0 0 1px var(--deep); position: relative; } .guns span > i { position: absolute; inset: 0 auto 0 0; background: #ffd870; }
-  #me-wood { font-size: 11px; color: var(--dim); }
+  #me-wood { font-size: 11px; color: var(--dim); font-family: var(--num); }
   #me-buffs { display: grid; gap: 3px; }
-  .chip { --c: #fff; display: grid; grid-template-columns: auto 1fr; gap: 6px; align-items: center; font-size: 12px; color: var(--c); }
-  .chip span { padding: 0 5px; border: 1px solid var(--c); background: rgba(0,0,0,.35); }
+  .chip { --c: #fff; display: grid; grid-template-columns: auto auto 1fr; gap: 5px; align-items: center; font-size: 12px; color: var(--c); }
+  .chip span { padding: 0 4px; border: 1px solid var(--c); background: rgba(0,0,0,.35); }
   .chip i { height: 4px; background: var(--c); box-shadow: 0 0 6px var(--c); }
   #timer { position: fixed; left: 50%; top: 8px; transform: translateX(-50%); font-size: 22px; color: var(--brass3); padding: 4px 18px 5px; }
   #board { position: fixed; right: 8px; top: 8px; display: grid; gap: 2px; font-size: 13px; min-width: 150px; padding: 8px 12px; }
-  #board div { display: grid; grid-template-columns: 1.4em 10px 1fr auto; gap: 6px; align-items: center; }
-  #board .rk { color: var(--dim); } #board .dot { width: 10px; height: 10px; box-shadow: 0 0 0 1px var(--deep); } #board .you span { text-decoration: underline; }
+  #board div { display: grid; grid-template-columns: 1.2em 10px 1fr auto; gap: 6px; align-items: center; }
+  #board .rk { color: var(--dim); font-weight: 400; } #board .dot { width: 10px; height: 10px; box-shadow: 0 0 0 1px var(--deep); } #board .you span { text-decoration: underline; }
+  #mm { position: fixed; left: 8px; bottom: 8px; padding: 6px; }
+  #minimap { display: block; width: 150px; image-rendering: pixelated; }
   #feed { position: fixed; right: 10px; top: 46%; display: grid; gap: 3px; font-size: 12px; text-align: right; pointer-events: none; color: #dcebf5; }
-  #feed div { background: rgba(5, 17, 30, .6); padding: 1px 6px; }
-  #banner { position: fixed; left: 0; right: 0; top: 26%; text-align: center; font-size: clamp(28px, 7vh, 60px); color: var(--brass3); text-shadow: 3px 0 0 #7a1c22, -3px 0 0 #7a1c22, 0 3px 0 #7a1c22, 0 -3px 0 #7a1c22, 5px 5px 0 var(--deep); pointer-events: none; opacity: 0; transition: opacity .25s, transform .25s; transform: scale(.9); }
-  #banner.on { opacity: 1; transform: scale(1); }
-  #toast { position: fixed; left: 0; right: 0; top: 40%; text-align: center; font-size: clamp(16px, 4vh, 26px); pointer-events: none; opacity: 0; transition: opacity .25s; text-shadow: 2px 2px 0 var(--deep), -1px -1px 0 var(--deep); }
-  #boardbox { display: none; position: fixed; left: 50%; bottom: 18%; transform: translateX(-50%); width: min(380px, 72vw); text-align: center; font-size: 18px; color: var(--brass3); padding: 10px 14px 12px; }
+  #feed div { background: rgba(5, 16, 28, .6); padding: 1px 6px; }
+  #banner { position: fixed; left: 0; right: 0; top: 25%; text-align: center; font-family: var(--disp); font-size: clamp(30px, 8vh, 64px); color: var(--brass3); -webkit-text-stroke: 2px #6a1418; paint-order: stroke fill; text-shadow: 4px 5px 0 var(--deep); pointer-events: none; opacity: 0; transition: opacity .2s, transform .2s; transform: scale(.85) skewX(-6deg); }
+  #banner.on { opacity: 1; transform: scale(1) skewX(-6deg); }
+  #toast { position: fixed; left: 0; right: 0; top: 40%; text-align: center; font-size: clamp(16px, 4vh, 26px); pointer-events: none; opacity: 0; transition: opacity .2s; text-shadow: 2px 2px 0 var(--deep), -1px -1px 0 var(--deep); }
+  #boardbox { display: none; position: fixed; left: 50%; bottom: 18%; transform: translateX(-50%); width: min(380px, 72vw); text-align: center; font-family: var(--disp); font-size: 20px; color: var(--brass3); padding: 10px 14px 12px; }
   #boardbox .tug { height: 14px; background: #3c74d6; box-shadow: 0 0 0 2px var(--deep); margin-top: 6px; } #boardbox .tug u { display: block; height: 100%; background: #ff6f63; text-decoration: none; transition: width .1s; }
-  #b-special { --c: #ffae2a; position: fixed; right: 14px; bottom: 14px; z-index: 3; width: 92px; height: 92px; padding: 0; display: grid; place-content: center; gap: 2px; color: var(--deep); background: radial-gradient(circle at 35% 30%, #fff8, transparent 45%), var(--c); box-shadow: 0 0 0 3px var(--deep), 0 0 0 5px var(--c), 0 0 18px var(--c), inset 0 -6px 0 rgba(0,0,0,.25);
-    clip-path: polygon(30% 0, 70% 0, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0 70%, 0 30%); font-size: 14px; animation: pulse 1.2s ease-in-out infinite; }
-  #b-special #sp-n { font-family: "Silkscreen", monospace; font-size: 18px; }
-  #b-special small { font-size: 10px; opacity: .8; }
+  #b-special { --c: #ffae2a; position: fixed; right: 14px; bottom: 14px; z-index: 3; width: 88px; height: 88px; padding: 0; display: grid; place-content: center; justify-items: center; gap: 2px; color: var(--deep); background: radial-gradient(circle at 35% 30%, #fff8, transparent 45%), var(--c);
+    box-shadow: 0 0 0 3px var(--deep), 0 0 0 5px var(--c), 0 0 18px var(--c), inset 0 -6px 0 rgba(0,0,0,.25); clip-path: polygon(30% 0, 70% 0, 100% 30%, 100% 70%, 70% 100%, 30% 100%, 0 70%, 0 30%); font-size: 13px; animation: pulse 1.2s ease-in-out infinite; }
+  #b-special svg { width: 24px; height: 24px; } #b-special #sp-n { font-family: var(--num); font-size: 16px; }
   @keyframes pulse { 50% { filter: brightness(1.18); } }
-  /* menus */
-  .ui { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 2; background: radial-gradient(ellipse at center, transparent 40%, rgba(3, 10, 20, .55)); }
+  /* title */
+  .ui { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 2; background: radial-gradient(ellipse at center, transparent 35%, rgba(3, 8, 16, .6)); }
   .ui.clear { background: none; }
   .panel { pointer-events: auto; width: min(620px, 94vw); max-height: 92vh; overflow: auto; text-align: center; padding: 16px 20px 18px; }
   .panel[hidden] { display: none; }
-  .logo { margin: 2px 0 0; font-weight: 400; font-size: clamp(34px, 9vh, 62px); line-height: 1; color: var(--brass3); letter-spacing: 2px;
-    text-shadow: 3px 0 0 #7a1c22, -3px 0 0 #7a1c22, 0 3px 0 #7a1c22, 0 -3px 0 #7a1c22, 3px 3px 0 #7a1c22, -3px -3px 0 #7a1c22, 3px -3px 0 #7a1c22, -3px 3px 0 #7a1c22, 6px 7px 0 var(--deep); animation: bob 3s ease-in-out infinite; }
-  @keyframes bob { 50% { transform: translateY(-3px) rotate(-.6deg); } }
-  .ribbon { display: inline-block; margin: 10px 0 12px; padding: 3px 22px; background: #b8282f; color: #fff3d6; font-size: 16px; box-shadow: 0 0 0 2px var(--deep), 0 3px 0 #7a1c22; clip-path: polygon(0 0, 100% 0, 96% 50%, 100% 100%, 0 100%, 4% 50%); }
-  h2 { margin: 2px 0 10px; font-size: 22px; font-weight: 400; color: var(--brass3); text-shadow: 2px 2px 0 #7a1c22; }
-  .sub { margin: 2px 0 10px; font-size: 13px; color: var(--dim); }
+  #p-title { background: radial-gradient(ellipse at 50% 42%, rgba(3, 8, 16, .72), rgba(3, 8, 16, .35) 45%, transparent 70%); border: 0; box-shadow: none; clip-path: none; width: min(760px, 98vw); overflow: visible; padding: 22px 20px; }
+  #p-title::before, #p-title::after { display: none; }
+  .logo { position: relative; display: inline-block; margin: 0 auto; font-family: var(--disp); font-size: clamp(60px, 20vh, 150px); line-height: 1; letter-spacing: .04em; transform: skewX(-8deg); }
+  .logo span { display: block; white-space: nowrap; background: linear-gradient(180deg, #fff6d6 0%, #ffd870 30%, #ff9a2a 62%, #c8321c 100%); -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-text-stroke: 3px #05101c; paint-order: stroke fill; }
+  .logo .a { clip-path: polygon(0 0, 100% 0, 100% 40%, 0 62%); }
+  .logo .b { position: absolute; inset: 0; clip-path: polygon(0 66%, 100% 44%, 100% 100%, 0 100%); transform: translate(10px, 5px); }
+  .logo::before { content: attr(data-t); position: absolute; inset: 0; color: #4a0e10; -webkit-text-stroke: 3px #05101c; transform: translate(7px, 8px); z-index: -1; white-space: nowrap; }
+  .logo::after { content: ""; position: absolute; left: -4%; right: -4%; top: 50%; height: 3px; background: linear-gradient(90deg, transparent, #fff6d6 20%, #ffd870 50%, #fff6d6 80%, transparent); transform: rotate(-6.5deg); box-shadow: 0 0 12px #ffb03a; animation: flash 2.4s ease-in-out infinite; }
+  @keyframes flash { 0%, 100% { opacity: .35; } 50% { opacity: 1; } }
+  .shards { position: absolute; inset: 0; pointer-events: none; }
+  .shards i { position: absolute; width: 10px; height: 10px; background: var(--c, #ffd870); box-shadow: inset -3px -3px 0 rgba(0,0,0,.35), 0 0 0 2px #05101c; animation: drift 3.6s ease-in-out infinite; }
+  @keyframes drift { 50% { transform: translate(var(--dx, 6px), var(--dy, -8px)) rotate(25deg); } }
+  .tag { margin: 14px 0 22px; font-family: var(--num); font-size: clamp(13px, 2.6vh, 20px); letter-spacing: .6em; color: var(--brass3); text-shadow: 2px 2px 0 #05101c; display: flex; align-items: center; justify-content: center; gap: 14px; }
+  .tag::before, .tag::after { content: ""; width: 60px; height: 2px; background: linear-gradient(90deg, transparent, var(--brass)); } .tag::after { transform: scaleX(-1); }
+  .menu { display: grid; gap: 8px; width: min(380px, 80vw); margin: 0 auto; }
+  h2 { margin: 2px 0 10px; font-family: var(--disp); font-weight: 400; font-size: 24px; color: var(--brass3); -webkit-text-stroke: 1px #6a1418; paint-order: stroke fill; text-shadow: 2px 3px 0 var(--deep); }
   .row { display: flex; gap: 8px; margin-top: 8px; align-items: center; justify-content: center; flex-wrap: wrap; } .row > button { flex: 1 1 0; }
-  button { font: inherit; font-size: 16px; min-height: 46px; padding: 6px 14px; border: 0; cursor: pointer; color: #1a1208; display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  button { font: inherit; font-size: 16px; min-height: 46px; padding: 6px 14px; border: 0; cursor: pointer; color: #1a1208; display: inline-flex; align-items: center; justify-content: center; gap: 10px;
     background: linear-gradient(180deg, #ffe08a, var(--brass) 55%, #c99a2a); box-shadow: inset 0 -4px 0 var(--brass2), inset 0 2px 0 #fff6d0, 0 0 0 2px var(--deep);
     clip-path: polygon(6px 0, calc(100% - 6px) 0, 100% 6px, 100% calc(100% - 6px), calc(100% - 6px) 100%, 6px 100%, 0 calc(100% - 6px), 0 6px); transition: filter .12s, transform .08s; }
   button:hover { filter: brightness(1.12); } button:active { transform: translateY(2px); }
+  .menu button { font-family: var(--disp); font-size: 19px; min-height: 54px; letter-spacing: .08em; }
   button.alt { background: linear-gradient(180deg, #5b8fe0, #2a5aa8 55%, #1f4a8e); color: var(--ink); box-shadow: inset 0 -4px 0 #16336a, inset 0 2px 0 #8fb6ff, 0 0 0 2px var(--deep); }
-  button.red { background: linear-gradient(180deg, #ff6a6a, #b8282f 55%, #96202a); color: var(--ink); box-shadow: inset 0 -4px 0 #6a141c, inset 0 2px 0 #ff9a9a, 0 0 0 2px var(--deep); }
-  button.ghost { background: rgba(5, 17, 30, .6); color: var(--dim); box-shadow: inset 0 0 0 2px #3d5f80; }
+  button.ghost { background: rgba(5, 16, 28, .65); color: var(--dim); box-shadow: inset 0 0 0 2px #3d5f80; }
   button.sm { min-height: 36px; min-width: 44px; flex: 0 0 auto; padding: 4px 10px; }
-  button.big { width: 100%; font-size: 19px; min-height: 54px; }
+  button.icon { min-height: 38px; width: 38px; padding: 0; flex: none; }
+  button.big { width: 100%; font-family: var(--disp); font-size: 19px; min-height: 54px; }
   button:disabled { opacity: .45; cursor: default; filter: none; }
   button:focus-visible, input:focus-visible { outline: 3px solid #fff; outline-offset: 2px; }
   button svg { width: 20px; height: 20px; flex: none; shape-rendering: crispEdges; }
   input { font: inherit; font-size: 18px; text-align: center; min-height: 46px; box-sizing: border-box; border: 2px solid #3d5f80; background: var(--deep); color: var(--brass3); width: 100%; }
-  #i-code { letter-spacing: 8px; text-transform: uppercase; font-size: 24px; font-family: "Silkscreen", monospace; }
-  .note { font-size: 13px; color: var(--dim); margin: 8px 0 0; line-height: 1.55; }
+  #i-code { letter-spacing: 8px; text-transform: uppercase; font-size: 24px; font-family: var(--num); }
+  .note { font-size: 13px; color: #ffb07a; margin: 8px 0 0; line-height: 1.55; } .note:empty { display: none; }
   .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
   @media (max-width: 560px) { .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
   .card { display: block; text-align: left; padding: 6px 8px 8px; background: linear-gradient(180deg, #16395a, #0c2640); color: var(--ink); box-shadow: inset 0 0 0 2px #3d5f80; min-height: 0; clip-path: none; }
   .card.on { box-shadow: inset 0 0 0 3px var(--brass3), 0 0 14px rgba(255, 216, 112, .4); background: linear-gradient(180deg, #1f4d78, #123657); }
   .card .pv { display: block; width: 100%; aspect-ratio: 168 / 100; image-rendering: pixelated; background: radial-gradient(ellipse at 50% 80%, #1f5c86, #0b2742 70%); margin-bottom: 4px; }
-  .card b { font-weight: 400; font-size: 15px; color: var(--brass3); display: block; } .card small { font-size: 11px; color: #9fd0ff; } .card p { font-size: 11px; margin: 3px 0; line-height: 1.4; color: #cfe0ec; }
+  .card b { font-family: var(--disp); font-weight: 400; font-size: 15px; color: var(--brass3); display: block; } .card small { font-size: 11px; color: #9fd0ff; } .card p { display: none; }
   .stat { display: grid; grid-template-columns: 3.2em 1fr; align-items: center; gap: 4px; font-size: 10px; color: var(--dim); margin-top: 2px; }
   .stat i { height: 5px; background: #06192b; } .stat u { display: block; height: 100%; background: linear-gradient(90deg, var(--brass2), var(--brass3)); text-decoration: none; }
-  .code { font-family: "Silkscreen", monospace; font-size: clamp(36px, 10vh, 58px); letter-spacing: 10px; color: var(--brass3); text-shadow: 3px 3px 0 #7a1c22; }
+  .code { font-family: var(--num); font-size: clamp(36px, 10vh, 58px); letter-spacing: 10px; color: var(--brass3); text-shadow: 3px 3px 0 #7a1c22; }
   #lobby-list, #results { text-align: left; font-size: 15px; display: grid; gap: 3px; margin: 8px 0; }
-  #results div { display: flex; justify-content: space-between; gap: 12px; padding: 3px 8px; background: rgba(5, 17, 30, .5); }
+  #results div { display: flex; justify-content: space-between; gap: 12px; padding: 3px 8px; background: rgba(5, 16, 28, .5); }
   #results div:first-child { box-shadow: inset 0 0 0 2px var(--brass3); }
   .help { text-align: left; font-size: 14px; line-height: 1.65; } .help b { color: var(--brass3); font-weight: 400; }
-  .ui-btn { position: fixed; z-index: 3; min-height: 34px; font-size: 13px; padding: 2px 10px; }
-  #b-quit { left: 8px; bottom: 8px; } #b-music { left: 84px; bottom: 8px; }
-  #err { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; text-align: center; padding: 20px; background: var(--navy); font-size: 16px; line-height: 1.7; z-index: 9; }
-  #rotate { display: none; position: fixed; inset: 0; background: var(--navy); z-index: 8; align-items: center; justify-content: center; font-size: 20px; text-align: center; }
+  .ui-btn { position: fixed; z-index: 3; }
+  #b-quit { left: 176px; bottom: 8px; } #b-music { left: 176px; bottom: 52px; }
+  body.menu-mode #b-music { left: 8px; bottom: 8px; }
+  #err { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; text-align: center; padding: 20px; background: var(--deep); font-size: 16px; line-height: 1.7; z-index: 9; }
+  #rotate { display: none; position: fixed; inset: 0; background: var(--deep); z-index: 8; align-items: center; justify-content: center; font-size: 20px; text-align: center; }
   @media (orientation: portrait) and (pointer: coarse) { #rotate { display: flex; } }
   @media (max-height: 460px) {
-    #me { width: 160px; padding: 6px 10px 8px; gap: 2px; font-size: 11px; } .bar { height: 6px; } #me-name { font-size: 12px; }
+    #me { width: 150px; padding: 6px 10px 8px; gap: 2px; font-size: 11px; } .bar { height: 6px; } #me-name { font-size: 12px; }
     #board { font-size: 11px; min-width: 110px; padding: 6px 10px; } #timer { font-size: 16px; padding: 2px 12px; }
-    .panel { padding: 10px 14px 12px; } .card p { display: none; } .card .pv { aspect-ratio: auto; height: 46px; object-fit: contain; } .stat { margin-top: 0; } .ribbon { margin: 6px 0 8px; } #b-special { width: 74px; height: 74px; font-size: 12px; }
+    #minimap { width: 110px; } #b-quit, #b-music { left: 136px; } #b-music { bottom: 50px; }
+    .panel { padding: 10px 14px 12px; } .card .pv { aspect-ratio: auto; height: 46px; object-fit: contain; } .stat { margin-top: 0; }
+    .tag { margin: 8px 0 12px; } .menu button { min-height: 44px; font-size: 16px; } #b-special { width: 72px; height: 72px; font-size: 11px; }
   }
 </style>
 </head>
-<body>
+<body class="menu-mode">
 <canvas id="c"></canvas>
 <div id="labels"></div>
 
 <div id="hud" class="sh">
   <div id="me" class="plate">
     <div id="me-name">あなた</div>
-    <div class="gauge"><span>船体</span><div class="bar"><i id="me-hull"></i></div></div>
-    <div class="gauge"><span>浸水</span><div class="bar leak"><i id="me-leak"></i></div></div>
-    <div class="guns"><span style="background:none;box-shadow:none;height:auto">砲列</span><span><i id="me-rl0"></i></span><span><i id="me-rl1"></i></span></div>
-    <div id="me-wood">木材 0</div>
+    <div class="gauge" title="船体"><svg viewBox="0 0 7 7"><path fill="#e7b84a" d="M0 3h7v1H6v1H5v1H2V5H1V4H0z"/><path fill="#e7b84a" d="M3 0h1v3H3z"/><path fill="#fff0b8" d="M4 0h2v1H5v1H4z"/></svg><div class="bar"><i id="me-hull"></i></div></div>
+    <div class="gauge" title="浸水"><svg viewBox="0 0 7 7"><path fill="#4fb3e8" d="M3 0h1v1h1v2h1v3H5v1H2V6H1V3h1V1h1z"/><path fill="#a8e2ff" d="M2 4h1v1H2z"/></svg><div class="bar leak"><i id="me-leak"></i></div></div>
+    <div class="guns" title="砲列"><svg viewBox="0 0 7 7" style="width:14px;height:14px;shape-rendering:crispEdges"><path fill="#9fbad1" d="M0 2h5v1h2v1H5v1H0z"/><path fill="#ffd870" d="M1 5h2v2H1z"/></svg><span><i id="me-rl0"></i></span><span><i id="me-rl1"></i></span></div>
+    <div id="me-wood">0</div>
     <div id="me-buffs"></div>
   </div>
   <div id="timer" class="plate num">3:00</div>
   <div id="board" class="plate"></div>
+  <div id="mm" class="plate"><canvas id="minimap" width="150" height="100"></canvas></div>
   <div id="feed"></div>
   <div id="boardbox" class="plate"><div id="tap-left">連打！</div><div class="tug"><u id="tap-me" style="width:50%"></u></div></div>
 </div>
 <div id="banner"></div>
 <div id="toast"></div>
-<button id="b-special" class="ui-btn" hidden aria-label="特殊弾を撃つ"><span id="sp-name">炸裂弾</span><span id="sp-n">×3</span><small>タップで発射</small></button>
+<button id="b-special" class="ui-btn" hidden aria-label="特殊弾"><span id="sp-ic"></span><span id="sp-name">炸裂弾</span><span id="sp-n">×3</span></button>
 
 <div class="ui" id="ui">
   <div class="panel plate" id="p-title">
-    <div class="logo">木っ端微塵</div>
-    <div class="ribbon">ボクセル海賊船バトル</div>
-    <div class="sub">撃って壊して、拾って直せ。最大6隻の大海戦</div>
-    <button class="big" id="b-solo"><svg viewBox="0 0 8 8"><path fill="#1a1208" d="M6 0h2v2H7v1H6v1H5v1H4v1H3v1H1V6H0V5h1V4h1v1h1V4h1V3h1V2h1z"/></svg>ひとりで（CPU戦）</button>
-    <div class="row">
-      <button class="alt" id="b-online"><svg viewBox="0 0 8 8"><path fill="#f6ecd2" d="M2 0h4v1h1v1h1v4H7v1H6v1H2V7H1V6H0V2h1V1h1zm1 1v2H1v2h2v2h2V5h2V3H5V1z"/></svg>オンライン対戦</button>
+    <div class="logo" data-t="砕海戦線"><span class="a">砕海戦線</span><span class="b" aria-hidden="true">砕海戦線</span>
+      <div class="shards"><i style="left:-4%;top:58%;--c:#c8904a;--dx:-10px;--dy:6px"></i><i style="left:101%;top:30%;--c:#f2ecdc;width:8px;height:8px;--dx:12px;--dy:-6px;animation-delay:-1s"></i><i style="left:47%;top:-12%;--c:#ffd870;width:7px;height:7px;--dx:4px;--dy:-12px;animation-delay:-2s"></i><i style="left:97%;top:84%;--c:#8a5a32;--dx:10px;--dy:8px;animation-delay:-.5s"></i><i style="left:12%;top:-8%;--c:#ff7a2a;width:6px;height:6px;--dx:-6px;--dy:-10px;animation-delay:-1.6s"></i></div>
+    </div>
+    <div class="tag">SHATTER SEAS</div>
+    <div class="menu">
+      <button id="b-solo"><svg viewBox="0 0 8 8"><path fill="#1a1208" d="M6 0h2v2H7v1H6v1H5v1H4v1H3v1H1V6H0V5h1V4h1v1h1V4h1V3h1V2h1z"/></svg>ひとりで</button>
+      <button class="alt" id="b-online"><svg viewBox="0 0 8 8"><path fill="#f6ecd2" d="M2 0h4v1h1v1h1v4H7v1H6v1H2V7H1V6H0V2h1V1h1zm1 1v2H1v2h2v2h2V5h2V3H5V1z"/></svg>オンライン</button>
       <button class="ghost" id="b-help"><svg viewBox="0 0 8 8"><path fill="#9fbad1" d="M1 0h6v8H1zm1 1v1h4V1zm0 2v1h4V3zm0 2v1h3V5z"/></svg>あそびかた</button>
     </div>
   </div>
@@ -156,57 +176,55 @@
     <h2 id="ship-title">船をえらぶ</h2>
     <div class="cards" id="cards"></div>
     <div id="ship-solo">
-      <div class="row"><span>CPUの数</span><button class="sm ghost" id="cpu-minus">－</button><b id="cpu-n" class="num" style="font-weight:400;font-size:22px;min-width:1.5em">2</b><button class="sm ghost" id="cpu-plus">＋</button></div>
-      <div class="row"><button class="ghost" id="b-ship-back">もどる</button><button id="b-go">出航！</button></div>
+      <div class="row"><span>CPU</span><button class="sm ghost" id="cpu-minus">－</button><b id="cpu-n" class="num" style="font-weight:400;font-size:22px;min-width:1.5em">2</b><button class="sm ghost" id="cpu-plus">＋</button></div>
+      <div class="row"><button class="ghost" id="b-ship-back">もどる</button><button id="b-go">出航</button></div>
     </div>
   </div>
 
   <div class="panel plate" id="p-online" hidden>
-    <h2>オンライン対戦</h2>
+    <h2>オンライン</h2>
     <button class="big" id="b-create">部屋を作る</button>
-    <p class="note">または、友だちのコードを入れて参加</p>
-    <div class="row"><input id="i-code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD" aria-label="部屋コード" style="flex:2"><button id="b-join">入る</button></div>
-    <p class="note" id="online-note">確認中…</p>
+    <div class="row"><input id="i-code" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="CODE" aria-label="部屋コード" style="flex:2"><button id="b-join">入る</button></div>
+    <p class="note" id="online-note"></p>
     <div class="row"><button class="ghost" id="b-online-back">もどる</button></div>
   </div>
 
   <div class="panel plate" id="p-lobby" hidden>
-    <div class="sub" style="margin:0">部屋コード</div>
     <div class="code" id="lobby-code">----</div>
     <div class="row"><input id="i-name" maxlength="10" placeholder="船長の名前" aria-label="船長の名前"></div>
     <div class="cards" id="lobby-cards" style="margin-top:8px"></div>
     <div id="lobby-list"></div>
     <div id="lobby-host">
-      <div class="row"><span>CPUを追加</span><button class="sm ghost" id="lcpu-minus">－</button><b id="lobby-cpu" class="num" style="font-weight:400;font-size:22px;min-width:1.5em">2</b><button class="sm ghost" id="lcpu-plus">＋</button><span class="note" id="lobby-size" style="margin:0"></span></div>
-      <div class="row"><button id="b-sail">出航！</button></div>
+      <div class="row"><span>CPU</span><button class="sm ghost" id="lcpu-minus">－</button><b id="lobby-cpu" class="num" style="font-weight:400;font-size:22px;min-width:1.5em">2</b><button class="sm ghost" id="lcpu-plus">＋</button><span class="num" id="lobby-size" style="color:var(--dim)"></span></div>
+      <div class="row"><button id="b-sail">出航</button></div>
     </div>
     <div id="lobby-guest" hidden></div>
     <p class="note" id="lobby-note"></p>
-    <div class="row"><button class="ghost" id="b-lobby-leave">部屋を出る</button></div>
+    <div class="row"><button class="ghost" id="b-lobby-leave">退出</button></div>
   </div>
 
   <div class="panel plate" id="p-end" hidden>
-    <h2>試合終了！</h2>
+    <h2>試合終了</h2>
     <div id="results"></div>
     <p class="note" id="end-note"></p>
-    <div class="row"><button id="b-again">もう一回</button><button class="ghost" id="b-menu">メニューへ</button></div>
+    <div class="row"><button id="b-again">もう一回</button><button class="ghost" id="b-menu">メニュー</button></div>
   </div>
 
   <div class="panel plate" id="p-help" hidden>
     <h2>あそびかた</h2>
     <div class="help">
-      <p><b>操作</b>：ドラッグした方向へ進む（離しても進み続ける）。タップで相手側の大砲を一斉発射。狙いは自動で、<b>遠いと帆とマスト、近いと喫水線</b>。キーボードは矢印 / WASD と Space、特殊弾は F。</p>
-      <p><b>壊れる・沈む</b>：当たった所が欠け、マストが折れると遅くなり、喫水線の穴から浸水して沈む。3分間で撃沈数が多い船の勝ち。沈んでもすぐ復活。</p>
-      <p><b>拾う</b>：浮いた木材で船が直る。<b>光の柱の樽</b>はバフ（連射・火薬増量・追い風・修理）、<b>木箱</b>は特殊弾3発（炸裂弾・鎖弾・火炎弾）。右下のボタンで撃つ。</p>
-      <p><b>乗り込み</b>：相手の真横にゆっくり並ぶと連打勝負。勝てば修理とバフ、負けると甲板を壊される。海兵隊は連打が強い。</p>
-      <p><b>海の脅威</b>：クラーケン（泡の輪から逃げろ）、大渦、嵐と落雷（光る輪の真上に雷）、海軍の巡視艦（全員を狙う。沈めれば1撃沈）。</p>
+      <p><b>操作</b>：ドラッグで進む。タップで大砲。遠いと帆、近いと喫水線を狙う。キーボードは矢印 / WASD、Space、特殊弾は F。</p>
+      <p><b>勝敗</b>：3分間の撃沈数。穴から浸水すると沈む。沈んでもすぐ復活。</p>
+      <p><b>拾う</b>：木材で修理。光の柱の樽はバフ、木箱は特殊弾（右下で発射）。</p>
+      <p><b>乗り込み</b>：真横にゆっくり並ぶと連打勝負。</p>
+      <p><b>脅威</b>：クラーケン、大渦、嵐と落雷、海軍の巡視艦。</p>
     </div>
     <div class="row"><button class="ghost" id="b-help-back">もどる</button></div>
   </div>
 </div>
-<button class="ui-btn ghost" id="b-quit" hidden>やめる</button>
-<button class="ui-btn ghost" id="b-music">音楽 ON</button>
-<div id="rotate">スマホを横向きにしてね</div>
+<button class="ui-btn ghost icon" id="b-quit" hidden aria-label="やめる"><svg viewBox="0 0 8 8"><path fill="#9fbad1" d="M1 1h2v1h1v1h1V2h1V1h1v1H6v1H5v1h1v1h1v1H6V6H5V5H4v1H3v1H2V6H1V5h1V4h1V3H2V2H1z"/></svg></button>
+<button class="ui-btn ghost icon" id="b-music" aria-label="音楽"><svg viewBox="0 0 8 8"><path fill="#9fbad1" d="M3 0h5v6H7v1H5V5h2V2H4v5H3v1H1V7H0V6h1V5h2z"/></svg></button>
+<div id="rotate">横向きにしてね</div>
 <div id="err"></div>
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js" } }

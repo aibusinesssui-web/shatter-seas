@@ -18,6 +18,23 @@ const BUFFS = { fire: { name: '連射', col: '#ffd23a', desc: '12秒間 装填�
 const AMMO = { bomb: { name: '炸裂弾', col: '#ffae2a', desc: '当たると大爆発（3発）' }, chain: { name: '鎖弾', col: '#c8d4e4', desc: '帆を裂いて相手を遅くする（3発）' }, flame: { name: '火炎弾', col: '#ff4a3a', desc: '当たった船が燃え続ける（3発）' } };
 const AMMO_KEYS = ['bomb', 'chain', 'flame'], KIND = { bomb: 1, chain: 2, flame: 3 };
 const itemInfo = (t) => BUFFS[t] || AMMO[t];
+// 7x7 pixel icons for buffs, ammo and states ('#' = filled)
+const ICONS = {
+  fire: ['.......', '##.##..', '.##.##.', '..##.##', '.##.##.', '##.##..', '.......'],
+  power: ['....#..', '...#...', '.###...', '#####..', '#####..', '#####..', '.###...'],
+  wind: ['.......', '#####..', '.....#.', '######.', '.......', '####...', '....#..'],
+  fix: ['..###..', '..###..', '#######', '#######', '#######', '..###..', '..###..'],
+  bomb: ['.....#.', '....#.#', '..###..', '.#####.', '.#####.', '.#####.', '..###..'],
+  chain: ['.......', '##...##', '###.###', '#######', '###.###', '##...##', '.......'],
+  flame: ['...#...', '..##...', '..###..', '.####..', '.#####.', '#######', '.#####.'],
+  slow: ['.#####.', '#.....#', '#..#..#', '#..##.#', '#.....#', '#.....#', '.#####.'],
+  burn: ['...#...', '..##...', '..###..', '.####..', '.#####.', '#######', '.#####.']
+};
+function iconSVG(key, col) {
+  const g = ICONS[key]; if (!g) return '';
+  let d = ''; g.forEach((row, y) => { for (let x = 0; x < 7; x++) if (row[x] === '#') d += 'M' + x + ' ' + y + 'h1v1h-1z'; });
+  return '<svg viewBox="-0.5 -0.5 8 8"><path d="' + d + '" fill="' + col + '" stroke="#05101c" stroke-width="0.0"/></svg>';
+}
 const FL = { fire: 1, power: 2, wind: 4, slow: 8, burn: 16 };
 const BUFF_KEYS = ['fire', 'power', 'wind', 'fix'];
 const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -110,9 +127,6 @@ seaMat.onBeforeCompile = (sh) => {
       vec3 col = h < -0.25 ? vec3(0.012, 0.075, 0.175) : h < 0.3 ? vec3(0.02, 0.12, 0.25) : vec3(0.035, 0.175, 0.32);
       float cr = sin(p.x * 3.1 + p.y * 1.7 + t * 1.6 * sp) * sin(p.y * 2.3 - t * 1.2 * sp + p.x * 0.4);
       if (h > 0.55 && cr > 0.6 - uStorm * 0.1) col = mix(vec3(0.42, 0.66, 0.8), vec3(0.8, 0.88, 0.92), uStorm);
-      float band = sin((p.x - p.y * 0.7) * 0.06 + t * 0.04);
-      float spark = sin(p.x * 5.7 + t * 2.3) * sin(p.y * 6.1 - t * 1.9);
-      if (spark > 0.94 && band > 0.3 && uStorm < 0.5) col = vec3(1.0, 0.95, 0.78);
       for (int i = 0; i < ${MAXI}; i++) {
         if (i >= uNI) break;
         float d = length(p - uIsl[i].xy) - uIsl[i].z;
@@ -502,7 +516,7 @@ function syncItems(list) {
     const info = itemInfo(l.t), g = new THREE.Group(), m = new THREE.Mesh(AMMO[l.t] ? crateGeos[l.t] : barrelGeos[l.t], voxMat); m.castShadow = true; g.add(m);
     const rg = new THREE.Mesh(new THREE.RingGeometry(1.1, 1.35, 24), new THREE.MeshBasicMaterial({ color: info.col, transparent: true, opacity: 0.85 })); rg.rotation.x = -Math.PI / 2; rg.position.y = 0.04; g.add(rg);
     const beam = new THREE.Mesh(beamGeo, new THREE.MeshBasicMaterial({ color: info.col, transparent: true, opacity: 0.28, depthWrite: false, blending: THREE.AdditiveBlending })); g.add(beam);
-    const lab = document.createElement('div'); lab.className = 'ilabel'; const ic = document.createElement('i'); ic.style.background = info.col; const tx = document.createElement('span'); tx.textContent = info.name; lab.append(ic, tx); lab.style.color = info.col; $('labels').appendChild(lab);
+    const lab = document.createElement('div'); lab.className = 'ilabel'; lab.innerHTML = iconSVG(l.t, info.col); const tx = document.createElement('span'); tx.textContent = info.name; lab.append(tx); lab.style.color = info.col; $('labels').appendChild(lab);
     g.position.set(l.x, 0, l.z); scene.add(g); items.push({ i: l.i, t: l.t, x: l.x, z: l.z, g, ring: rg, lab });
   }
 }
@@ -511,13 +525,13 @@ function applyItem(s, t) {
   s.ammo = { t, n: 3 };
   const p = new THREE.Vector3(s.x, 1, s.z);
   for (let k = 0; k < 24; k++) P.sparks.add({ p: p.clone().add(new THREE.Vector3(rnd(-2, 2), rnd(0, 2), rnd(-2, 2))), v: new THREE.Vector3(0, rnd(2, 5), 0), t: 0, life: rnd(0.5, 1), color: C(AMMO[t].col) });
-  if (s === me) { sfx.buff(); toast(AMMO[t].name + ' を手に入れた！ ' + AMMO[t].desc, AMMO[t].col); }
+  if (s === me) { sfx.buff(); toast(AMMO[t].name + ' ×3', AMMO[t].col); }
 }
 function applyBuff(s, t) {
   if (t === 'fix') s.repairQ += Math.round(130 * s.size); else s.buffs[t] = BUFF_T;
   const p = new THREE.Vector3(s.x, 1, s.z);
   for (let k = 0; k < 24; k++) P.sparks.add({ p: p.clone().add(new THREE.Vector3(rnd(-2, 2), rnd(0, 2), rnd(-2, 2))), v: new THREE.Vector3(0, rnd(2, 5), 0), t: 0, life: rnd(0.5, 1), color: C(BUFFS[t].col) });
-  if (s === me) { sfx.buff(); toast(BUFFS[t].name + '！ ' + BUFFS[t].desc, BUFFS[t].col); }
+  if (s === me) { sfx.buff(); toast(BUFFS[t].name, BUFFS[t].col); }
 }
 function openWater(r, margin) {
   for (let t = 0; t < 60; t++) {
@@ -614,7 +628,7 @@ function updateEvents(dt) {
       for (const s of ships) if (s.own && s.alive && s.shield <= 0 && s.axisDist(b.x, b.z) < s.rad + 1.8) {
         const lp = s.local(new THREE.Vector3(b.x, 0, b.z)); const [vx, , vz] = s.toVox(lp);
         ownHit(s, clamp(vx, 0, s.L - 1), Math.min(s.b.H - 4, s.b.deck + 22), clamp(vz, 0, s.W - 1), 3.2, 'storm', new THREE.Vector3(0, -1, 0), 0);
-        s.debuff.burn = Math.max(s.debuff.burn, 3); if (s === me) toast('落雷！ マストが燃えている', '#bfe2ff');
+        s.debuff.burn = Math.max(s.debuff.burn, 3); if (s === me) toast('落雷', '#bfe2ff');
       }
     }
     if (u > 1.5) bolts.delete(key);
@@ -641,7 +655,7 @@ function updateEvents(dt) {
       for (const s of ships) if (s.own && s.alive && s.shield <= 0 && s.axisDist(t.x, t.z) < s.rad + 2.2) {
         const lp = s.local(new THREE.Vector3(t.x, (s.b.deck - s.WL) * V, t.z)); const [vx, vy, vz] = s.toVox(lp);
         ownHit(s, clamp(vx, 0, s.L - 1), vy, clamp(vz, 0, s.W - 1), 3.8, 'kraken', new THREE.Vector3(0, 0, 1));
-        if (s === me) toast('クラーケンの一撃！', '#c79bff');
+        if (s === me) toast('クラーケン', '#c79bff');
       }
     }
     if (u > 2.4) { scene.remove(t.holder); tentacles.delete(key); }
@@ -657,7 +671,7 @@ function checkBoarding(s) {
     const d = Math.hypot(o.x - s.x, o.z - s.z), dh = wrap(o.h - s.h);
     if (d < s.rad + o.rad + 1.8 && Math.abs(s.v) < 3.2 && Math.abs(o.v) < 3.2 && Math.abs(Math.sin(dh)) < 0.5) {
       s.board = { with: o.id, t: 0, taps: 0 }; s.v = 0;
-      if (s === me || o === me) { banner('乗り込み！ 連打で勝負！'); sfx.horn(); }
+      if (s === me || o === me) { banner('乗り込み！'); sfx.horn(); }
       return;
     }
   }
@@ -684,10 +698,10 @@ function updateBoard(s, dt) {
     s.boardCd[o.id] = matchT + 12; s.board = null;
     if (win) {
       s.repairQ += Math.round(90 * s.size); const bk = ['fire', 'power', 'wind'][(Math.random() * 3) | 0]; s.buffs[bk] = 8;
-      if (s === me) { toast('乗り込み成功！ ' + BUFFS[bk].name + '＋修理', '#ffd870'); sfx.buff(); }
+      if (s === me) { toast('乗り込み成功', '#ffd870'); sfx.buff(); }
     } else {
       for (let k = 0; k < 3; k++) ownHit(s, Math.floor(s.L * (0.25 + k * 0.25)), s.b.deck + 1, Math.round(s.CZ + rnd(-3, 3)), 2.2, o.id, new THREE.Vector3(0, 0, 1));
-      if (s === me) toast('乗り込まれた…', '#ff8a7a');
+      if (s === me) toast('乗り込まれた', '#ff8a7a');
     }
     // push apart a little so they don't grapple again at once
     const f = new THREE.Vector3(s.x - o.x, 0, s.z - o.z).normalize(); s.x += f.x * 1.2; s.z += f.z * 1.2;
@@ -792,7 +806,7 @@ function die(s) {
   const killer = s.lastHitBy && time - s.lastHitT < 25 ? s.lastHitBy : null;
   if (killer && byId(killer)) { const kn = byId(killer).name; feed(kn + ' が ' + s.name + ' を撃沈！'); }
   else feed(s.name + ' が沈没');
-  if (s === me) banner('沈没… まもなく復活'); else if (me && killer === me.id) banner('撃沈！');
+  if (s === me) banner('沈没'); else if (me && killer === me.id) banner('撃沈！');
   return killer;
 }
 function removeShip(s, fx) {
@@ -1030,7 +1044,7 @@ function drawPools() {
 function updateCamera(dt) {
   const s = me || ships[0]; if (!s) return;
   const want = new THREE.Vector3(s.x, 0, s.z).addScaledVector(s.fwd(), s.v * 0.35);
-  if (phase === 'menu') want.set(s.x + 0, 0, s.z + 1.5);
+  if (phase === 'menu') want.set(s.x - 9, 0, s.z - 9);   // keep the showcase ship clear of the title, low on the right
   camT.lerp(want, Math.min(1, dt * 3));
   const tex = FH / rtH, Pc = camT.clone().addScaledVector(camDir, 80);
   const r = Math.round(Pc.x / tex) * tex, u = Math.round(Pc.dot(camUp) / tex) * tex, f = Pc.dot(camDir);
@@ -1063,7 +1077,36 @@ function updateLabels() {
     s.label._fill.style.width = (clamp(s.hullFrac() - s.sink / s.sinkAt * 0.5, 0, 1) * 100).toFixed(0) + '%';
   }
 }
-let toastT = 0, bannerT = 0, hudBuffKey = '';
+let toastT = 0, bannerT = 0, hudBuffKey = '', mmT = 0;
+const mmc = $('minimap'), mmx = mmc.getContext('2d');
+function drawMinimap(dt) {
+  mmT -= dt; if (mmT > 0) return; mmT = 0.1;
+  const aw = world.aw + 4, az = world.az + 4, W = 150, H = Math.round(150 * az / aw);
+  if (mmc.height !== H) { mmc.height = H; mmc.style.height = 'auto'; }
+  const X = (x) => (x + aw) / (2 * aw) * W, Z = (z) => (z + az) / (2 * az) * H, k = W / (2 * aw);
+  mmx.fillStyle = '#0a2a46'; mmx.fillRect(0, 0, W, H);
+  mmx.strokeStyle = '#c99a2a'; mmx.lineWidth = 1; mmx.strokeRect(X(-world.aw) + 0.5, Z(-world.az) + 0.5, (world.aw * 2) * k - 1, (world.az * 2) * k * (H / W) * (aw / az) - 1);
+  for (const is of world.isles) {
+    mmx.fillStyle = '#1c6a86'; mmx.beginPath(); mmx.arc(X(is.x), Z(is.z), (is.r + 1.6) * k, 0, 6.29); mmx.fill();
+    mmx.fillStyle = is.rock ? '#8d8d99' : '#e2c886'; mmx.beginPath(); mmx.arc(X(is.x), Z(is.z), is.r * k, 0, 6.29); mmx.fill();
+    if (!is.rock) { mmx.fillStyle = '#4f9a3c'; mmx.beginPath(); mmx.arc(X(is.x), Z(is.z), is.r * k * 0.6, 0, 6.29); mmx.fill(); }
+  }
+  if (evActive('whirl')) { mmx.strokeStyle = '#9fe0ff'; mmx.beginPath(); mmx.arc(X(ev.x), Z(ev.z), 9 * k, 0, 6.29); mmx.stroke(); }
+  const blink = (time * 4 | 0) % 2;
+  for (const t of tentacles.values()) if (matchT < t.at + 1) { mmx.fillStyle = blink ? '#c79bff' : '#7a3a9a'; mmx.fillRect(X(t.x) - 2, Z(t.z) - 2, 4, 4); }
+  for (const b of bolts.values()) if (matchT < b.at + 0.5) { mmx.fillStyle = blink ? '#ffffff' : '#9fd0ff'; mmx.fillRect(X(b.x) - 2, Z(b.z) - 2, 4, 4); }
+  for (const it of items) { mmx.fillStyle = itemInfo(it.t).col; mmx.fillRect(X(it.x) - 1.5, Z(it.z) - 1.5, 3, 3); }
+  // the camera's view
+  const vw = FH * innerWidth / innerHeight, vd = FH / Math.sin(PITCH);
+  mmx.strokeStyle = 'rgba(255,240,184,.35)'; mmx.strokeRect(X(camT.x - vw / 2), Z(camT.z - vd / 2), vw * k, vd * k * (H / W) * (aw / az));
+  for (const s of ships) {
+    if (!s.alive) continue;
+    const x = X(s.x), y = Z(s.z), f = s.fwd(), r = s === me ? 4.5 : 3.5;
+    mmx.fillStyle = CREWS[s.crew].css;
+    mmx.beginPath(); mmx.moveTo(x + f.x * r * 1.4, y + f.z * r * 1.4); mmx.lineTo(x - f.x * r + f.z * r * 0.8, y - f.z * r - f.x * r * 0.8); mmx.lineTo(x - f.x * r - f.z * r * 0.8, y - f.z * r + f.x * r * 0.8); mmx.closePath(); mmx.fill();
+    if (s === me) { mmx.strokeStyle = '#ffffff'; mmx.lineWidth = 1.2; mmx.stroke(); mmx.lineWidth = 1; }
+  }
+}
 function toast(t, col) { const e = $('toast'); e.textContent = t; e.style.color = col || '#ffd870'; e.style.opacity = 1; toastT = 1.6; }
 function banner(t) { const e = $('banner'); e.textContent = t; e.classList.add('on'); e.style.opacity = 1; bannerT = 2.4; }
 function feed(t) { const e = document.createElement('div'); e.textContent = t; $('feed').prepend(e); setTimeout(() => e.remove(), 5000); while ($('feed').children.length > 4) $('feed').lastChild.remove(); }
@@ -1079,24 +1122,25 @@ function hud(dt) {
   const inGame = phase === 'play' || phase === 'end';
   $('hud').style.display = inGame ? 'block' : 'none';
   if (!inGame || !me) return;
+  drawMinimap(dt);
   const s = me;
   $('me-name').textContent = s.name + '（' + TYPES[s.type].name + '）'; $('me-name').style.color = CREWS[s.crew].css;
   $('me-hull').style.width = (s.hullFrac() * 100).toFixed(1) + '%';
   $('me-leak').style.width = (clamp(s.sink / s.sinkAt, 0, 1) * 100).toFixed(1) + '%';
   const rel = s.st.reload * (s.buffs.fire > 0 ? 0.5 : 1);
   $('me-rl0').style.width = ((1 - s.rl[0] / rel) * 100).toFixed(0) + '%'; $('me-rl1').style.width = ((1 - s.rl[1] / rel) * 100).toFixed(0) + '%';
-  $('me-wood').textContent = '木材 ' + s.wood + (s.repairQ > 0 ? '　修理中…' : '');
+  $('me-wood').textContent = '木材 ' + s.wood;
   const chips = [];
-  for (const k of ['fire', 'power', 'wind']) if (s.buffs[k] > 0) chips.push([BUFFS[k].name, BUFFS[k].col, s.buffs[k] / BUFF_T]);
-  if (s.debuff.slow > 0) chips.push(['鈍足', '#9aa6b4', s.debuff.slow / 6]);
-  if (s.debuff.burn > 0) chips.push(['炎上', '#ff5a3a', s.debuff.burn / 6]);
+  for (const k of ['fire', 'power', 'wind']) if (s.buffs[k] > 0) chips.push([BUFFS[k].name, BUFFS[k].col, s.buffs[k] / BUFF_T, k]);
+  if (s.debuff.slow > 0) chips.push(['鈍足', '#9aa6b4', s.debuff.slow / 6, 'slow']);
+  if (s.debuff.burn > 0) chips.push(['炎上', '#ff5a3a', s.debuff.burn / 6, 'burn']);
   const key = chips.map((c) => c[0] + Math.ceil(c[2] * 10)).join();
   if (key !== hudBuffKey) {
     hudBuffKey = key; const box = $('me-buffs'); box.textContent = '';
-    for (const [n, col, f] of chips) { const c = document.createElement('div'); c.className = 'chip'; c.style.setProperty('--c', col); const t = document.createElement('span'); t.textContent = n; const b = document.createElement('i'); b.style.width = (f * 100).toFixed(0) + '%'; c.append(t, b); box.appendChild(c); }
+    for (const [n, col, f, ik] of chips) { const c = document.createElement('div'); c.className = 'chip'; c.style.setProperty('--c', col); c.innerHTML = iconSVG(ik, col); const t = document.createElement('span'); t.textContent = n; const b = document.createElement('i'); b.style.width = (f * 100).toFixed(0) + '%'; c.append(t, b); box.appendChild(c); }
   }
   const sb2 = $('b-special');
-  if (s.ammo) { sb2.hidden = false; sb2.style.setProperty('--c', AMMO[s.ammo.t].col); $('sp-name').textContent = AMMO[s.ammo.t].name; $('sp-n').textContent = '×' + s.ammo.n; } else sb2.hidden = true;
+  if (s.ammo) { sb2.hidden = false; sb2.style.setProperty('--c', AMMO[s.ammo.t].col); if (sb2.dataset.t !== s.ammo.t) { sb2.dataset.t = s.ammo.t; $('sp-ic').innerHTML = iconSVG(s.ammo.t, '#05101c'); } $('sp-name').textContent = AMMO[s.ammo.t].name; $('sp-n').textContent = '×' + s.ammo.n; } else sb2.hidden = true;
   const left = Math.max(0, MATCH_TIME - matchT);
   $('timer').textContent = Math.floor(left / 60) + ':' + String(Math.floor(left % 60)).padStart(2, '0');
   const sb = $('board'); sb.textContent = '';
@@ -1161,7 +1205,7 @@ function consume() {
 }
 function guestGame(g) {
   if (g.st === 'play' && g.m !== matchId) {
-    if (!g.ro.some((r) => r.o === net.me)) { setLobbyNote('試合中です。終わるまで待ってね。'); return; }
+    if (!g.ro.some((r) => r.o === net.me)) { setLobbyNote('試合中'); return; }
     matchId = g.m; roster = g.ro; startMatch(g.seed);
   }
   if (phase === 'play') {
@@ -1212,7 +1256,7 @@ function showResults(rk) {
     const b = document.createElement('b'); b.textContent = k + ' 撃沈'; row.append(a, b); list.appendChild(row);
   });
   $('b-again').style.display = isHost ? '' : 'none';
-  $('end-note').textContent = isHost ? '' : 'ホストが「もう一回」を押すとロビーに戻ります。';
+  $('end-note').textContent = isHost ? '' : 'ホスト待ち';
   show('p-end');
 }
 function startSolo() {
@@ -1240,7 +1284,7 @@ function showcase() {
 
 // ------------------------------------------------------------------ menus
 const PANELS = ['p-title', 'p-ship', 'p-online', 'p-lobby', 'p-end', 'p-help'];
-function show(id) { for (const p of PANELS) $(p).hidden = p !== id; $('b-quit').hidden = !(phase === 'play'); $('ui').classList.toggle('clear', !id); }
+function show(id) { for (const p of PANELS) $(p).hidden = p !== id; $('b-quit').hidden = !(phase === 'play'); $('ui').classList.toggle('clear', !id); document.body.classList.toggle('menu-mode', phase !== 'play' && phase !== 'end'); }
 let shipNext = null;
 function renderShipCards(el) {
   el.textContent = '';
@@ -1266,7 +1310,7 @@ function renderLobby(others) {
   $('lobby-cpu').textContent = Math.min(cpuCount, MAX_SHIPS - humans, 3);
   $('b-sail').disabled = humans + Math.min(cpuCount, MAX_SHIPS - humans, 3) < 2;
   $('lobby-host').hidden = !isHost; $('lobby-guest').hidden = isHost;
-  $('lobby-size').textContent = '海の広さ：' + (humans + Math.min(cpuCount, MAX_SHIPS - humans, 3)) + '隻ぶん';
+  $('lobby-size').textContent = (humans + Math.min(cpuCount, MAX_SHIPS - humans, 3)) + ' SHIPS';
 }
 function hostStart() {
   const others = net.others().filter((p) => p.presence && p.presence.v === 3).slice(0, MAX_SHIPS - 1);
@@ -1279,27 +1323,27 @@ function hostStart() {
 async function enterRoom(code, host) {
   const room = await getRoom();
   if (!room && !peerSupported()) { $('online-note').textContent = 'このブラウザではオンライン対戦ができません。'; return; }
-  $('online-note').textContent = '接続中…';
+  $('online-note').textContent = '';
   try {
     net = room ? new Net(room) : new PeerNet(); await net.join(code, host);
     mode = 'online'; isHost = host; phase = 'lobby'; matchId = 0; sawHost = false; hostGoneT = 0;
-    $('lobby-code').textContent = code; setLobbyNote(host ? '友だちにコードを伝えてね。そろったら出航！' : 'ホストの出航を待っています…');
+    $('lobby-code').textContent = code; setLobbyNote(host ? '' : 'ホスト待ち');
     show('p-lobby'); renderLobby([]);
   } catch (e) {
     const c = (e && e.code) || 'error'; if (net) net.leave(); net = null;
-    $('online-note').textContent = c === 'unavailable-id' ? 'そのコードは使われています。もう一度「部屋を作る」を押してね。' : c === 'peer-unavailable' ? 'その部屋が見つかりません。コードを確かめてね。' : '部屋に入れませんでした（' + c + '）。';
+    $('online-note').textContent = c === 'unavailable-id' ? 'もう一度「部屋を作る」' : c === 'peer-unavailable' ? '部屋が見つかりません' : '接続できません（' + c + '）';
   }
 }
 function genCode() { const A = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; let s = ''; for (let i = 0; i < 4; i++) s += A[(Math.random() * A.length) | 0]; return s; }
 $('b-solo').onclick = () => { sfx.click(); unlockAudio(); startMusic(); shipNext = 'solo'; $('ship-solo').hidden = false; $('ship-title').textContent = 'ひとりで（CPU戦）'; renderShipCards($('cards')); show('p-ship'); };
-$('b-online').onclick = () => { sfx.click(); unlockAudio(); startMusic(); show('p-online'); getRoom().then((r) => { const ok = !!r || peerSupported(); $('b-create').disabled = $('b-join').disabled = !ok; $('online-note').textContent = r ? '相手も claude.ai にログインして、このページに招待されている必要があります。' : ok ? 'このページを開いた人なら誰でも参加できます（P2P接続）。' : 'このブラウザではオンライン対戦ができません。'; }); };
+$('b-online').onclick = () => { sfx.click(); unlockAudio(); startMusic(); show('p-online'); getRoom().then((r) => { const ok = !!r || peerSupported(); $('b-create').disabled = $('b-join').disabled = !ok; $('online-note').textContent = ok ? '' : 'このブラウザでは使えません'; }); };
 $('b-help').onclick = () => { sfx.click(); show('p-help'); };
 $('b-help-back').onclick = $('b-online-back').onclick = $('b-ship-back').onclick = () => { sfx.click(); show('p-title'); };
 $('cpu-minus').onclick = () => { cpuCount = Math.max(1, cpuCount - 1); $('cpu-n').textContent = cpuCount; };
 $('cpu-plus').onclick = () => { cpuCount = Math.min(5, cpuCount + 1); $('cpu-n').textContent = cpuCount; };
 $('b-go').onclick = () => { sfx.click(); startSolo(); };
 $('b-create').onclick = () => { sfx.click(); enterRoom(genCode(), true); };
-$('b-join').onclick = () => { sfx.click(); const c = $('i-code').value.trim().toUpperCase(); if (c.length !== 4) { $('online-note').textContent = '4文字のコードを入れてね'; return; } enterRoom(c, false); };
+$('b-join').onclick = () => { sfx.click(); const c = $('i-code').value.trim().toUpperCase(); if (c.length !== 4) { $('online-note').textContent = 'コードは4文字'; return; } enterRoom(c, false); };
 $('i-code').addEventListener('input', (e) => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4); });
 $('i-name').value = myName;
 $('i-name').addEventListener('input', (e) => { myName = e.target.value.slice(0, 10); try { localStorage.setItem('kp-name', myName); } catch (er) { /* ok */ } });
@@ -1315,7 +1359,7 @@ $('b-again').onclick = () => {
 $('b-menu').onclick = () => leaveToMenu();
 $('b-quit').onclick = () => leaveToMenu();
 $('b-special').addEventListener('pointerdown', (e) => { e.preventDefault(); unlockAudio(); touch.special = true; });
-$('b-music').onclick = () => { unlockAudio(); startMusic(); setMusic(!musicIsOn()); $('b-music').textContent = musicIsOn() ? '音楽 ON' : '音楽 OFF'; };
+$('b-music').onclick = () => { unlockAudio(); startMusic(); setMusic(!musicIsOn()); $('b-music').style.opacity = musicIsOn() ? 1 : 0.4; };
 makePreviews();
 renderShipCards($('lobby-cards'));
 $('cpu-n').textContent = cpuCount;

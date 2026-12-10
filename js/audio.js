@@ -4,6 +4,8 @@
 let AC = null, master = null, sfxBus = null, musicBus = null, noiseBuf = null;
 let musicOn = true, started = false;
 const MUSIC_VOL = 0.13;   // battle music sits well under the effects
+const PITCH = 0.7;        // every effect is pitched down by this factor (about six semitones)
+const TRANSPOSE = -5;     // the music is played five semitones lower than written
 
 export function unlockAudio() {
   if (!AC) {
@@ -26,12 +28,14 @@ function env(g, t, a, peak, dur) { g.gain.setValueAtTime(0.0001, t); g.gain.expo
 function noise(t, dur, type, f0, f1, vol, q, bus) {
   const s = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain();
   s.buffer = noiseBuf; f.type = type; f.Q.value = q || 0.8;
+  f0 *= PITCH; f1 *= PITCH;
   f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(Math.max(30, f1), t + dur);
   env(g, t, 0.004, vol, dur); s.connect(f); f.connect(g); g.connect(bus || sfxBus);
   s.start(t, Math.random(), dur + 0.05);
 }
 function tone(t, dur, type, f0, f1, vol, bus, a) {
   const o = AC.createOscillator(), g = AC.createGain();
+  f0 *= PITCH; f1 *= PITCH;
   o.type = type; o.frequency.setValueAtTime(f0, t); if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
   env(g, t, a || 0.004, vol, dur); o.connect(g); g.connect(bus || sfxBus); o.start(t); o.stop(t + dur + 0.05);
 }
@@ -83,9 +87,9 @@ export const sfx = {
   roar(v = 1) {
     if (!ok()) return; const t = AC.currentTime;
     const o = AC.createOscillator(), lfo = AC.createOscillator(), lg = AC.createGain(), g = AC.createGain(), f = AC.createBiquadFilter();
-    o.type = 'sawtooth'; o.frequency.setValueAtTime(70, t); o.frequency.exponentialRampToValueAtTime(42, t + 1.6);
+    o.type = 'sawtooth'; o.frequency.setValueAtTime(70 * PITCH, t); o.frequency.exponentialRampToValueAtTime(42 * PITCH, t + 1.6);
     lfo.frequency.value = 9; lg.gain.value = 12; lfo.connect(lg); lg.connect(o.frequency);
-    f.type = 'lowpass'; f.frequency.value = 500; env(g, t, 0.2, 0.35 * v, 1.7);
+    f.type = 'lowpass'; f.frequency.value = 500 * PITCH; env(g, t, 0.2, 0.35 * v, 1.7);
     o.connect(f); f.connect(g); g.connect(sfxBus); o.start(t); lfo.start(t); o.stop(t + 1.8); lfo.stop(t + 1.8);
     noise(t, 1.6, 'bandpass', 300, 150, 0.25 * v, 1.2);
   },
@@ -122,7 +126,7 @@ let step = 0, nextT = 0, timerId = null;
 
 function voice(t, m, dur, type, vol, det) {
   const o = AC.createOscillator(), g = AC.createGain(), f = AC.createBiquadFilter();
-  o.type = type; o.frequency.setValueAtTime(mtof(m), t); if (det) o.detune.setValueAtTime(det, t);
+  o.type = type; o.frequency.setValueAtTime(mtof(m + TRANSPOSE), t); if (det) o.detune.setValueAtTime(det, t);
   f.type = 'lowpass'; f.frequency.value = type === 'square' ? 2600 : 1800;
   g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.01); g.gain.setValueAtTime(vol, t + dur * 0.7); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
   o.connect(f); f.connect(g); g.connect(musicBus); o.start(t); o.stop(t + dur + 0.02);

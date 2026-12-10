@@ -1,0 +1,13 @@
+{
+  "name": "砕海戦線 SHATTER SEAS",
+  "short_name": "砕海戦線",
+  "start_url": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#05101c",
+  "theme_color": "#05101c",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-480.png", "sizes": "480x480", "type": "image/png", "purpose": "any" }
+  ]
+}
