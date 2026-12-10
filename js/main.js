@@ -749,7 +749,13 @@ const onUI = (e) => e.target && e.target.closest && e.target.closest('.panel, .u
 const pad = $('pad'), padK = $('pad-k');
 addEventListener('pointerdown', (e) => {
   unlockAudio(); if (onUI(e)) return;
-  if (ptr) { touch.fire = true; return; }                 // a second finger while steering: fire
+  // the screen is split: the left half steers, the right half fires (and is mashed during boarding)
+  if (e.clientX >= innerWidth / 2) {
+    touch.fire = true;
+    if (phase === 'play') { const t = document.createElement('div'); t.className = 'tap'; t.style.left = e.clientX + 'px'; t.style.top = e.clientY + 'px'; document.body.appendChild(t); setTimeout(() => t.remove(), 400); }
+    return;
+  }
+  if (ptr) return;
   ptr = { id: e.pointerId, x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, moved: false };
   if (e.pointerType !== 'mouse' && phase === 'play') { pad.style.left = e.clientX + 'px'; pad.style.top = e.clientY + 'px'; padK.style.transform = 'translate(0,0)'; pad.className = 'on'; }
 });
@@ -761,7 +767,7 @@ addEventListener('pointermove', (e) => {
   if (ptr.moved) { touch.hd = Math.atan2(-dy / Math.sin(PITCH), dx); touch.thr = clamp(m / 70, 0.35, 1); pad.classList.add('act'); }
   const k = m > 52 ? 52 / m : 1; padK.style.transform = `translate(${dx * k}px, ${dy * k}px)`;
 });
-const endPtr = (e) => { if (!ptr || e.pointerId !== ptr.id) return; if (!ptr.moved) touch.fire = true; ptr = null; pad.className = ''; };
+const endPtr = (e) => { if (!ptr || e.pointerId !== ptr.id) return; ptr = null; pad.className = ''; };
 addEventListener('pointerup', endPtr); addEventListener('pointercancel', endPtr);
 addEventListener('keydown', (e) => {
   unlockAudio(); if (e.target && e.target.tagName === 'INPUT') return;
@@ -937,8 +943,13 @@ function update(dt) {
         s.h = wrap(s.h + s.turn * dt);
         const f = s.fwd(); s.x += f.x * s.v * dt; s.z += f.z * s.v * dt;
         collide(s);
-        const sinkT = s.leak * 0.014 / s.size + Math.max(0, 0.9 - s.hullFrac()) * s.sinkAt * 3.0;   // flooding, plus a wrecked hull settles too
-        s.sink += (sinkT - s.sink) * Math.min(1, dt * 0.8);
+        // water comes in through the holes over time (more holes, faster, but with diminishing returns) and the pumps
+        // slowly take it out, so a waterline volley leaves seconds to repair or flee instead of sinking at once
+        const lr = s.leak / s.size, wreck = Math.max(0, 0.72 - s.hullFrac());
+        const inflow = s.sinkAt * (0.3 * lr / (lr + 120) + wreck * 0.7), drain = s.sinkAt * 0.06;
+        s.water = clamp((s.water || 0) + (inflow - drain) * dt, 0, s.sinkAt * 1.2);
+        s.sink += (s.water - s.sink) * Math.min(1, dt * 2);
+        if (s === me) { const f = s.sink / s.sinkAt; if (f > 0.6 && !s.warned) { s.warned = true; toast('浸水！ 木材を拾え', '#4fb3e8'); sfx.horn(); } if (f < 0.4) s.warned = false; }
         s.list += (s.listT - s.list) * Math.min(1, dt);
         if (s.st.regen && s.lost.length) s.repairQ += s.st.regen * dt;
         if (s.repairQ >= 1) { const did = repair(s, Math.min(3, Math.floor(s.repairQ))); s.repairQ -= did || s.repairQ; s.pendRep += did; }
@@ -1181,6 +1192,7 @@ function hud(dt) {
   $('me-name').textContent = s.name + '（' + TYPES[s.type].name + '）'; $('me-name').style.color = CREWS[s.crew].css;
   $('me-hull').style.width = (s.hullFrac() * 100).toFixed(1) + '%';
   $('me-leak').style.width = (clamp(s.sink / s.sinkAt, 0, 1) * 100).toFixed(1) + '%';
+  const dz = s.alive && phase === 'play' && s.sink / s.sinkAt > 0.6; $('me-leak').parentElement.classList.toggle('danger', dz); $('danger').classList.toggle('on', dz);
   const rel = s.st.reload * (s.buffs.fire > 0 ? 0.5 : 1);
   $('me-rl0').style.width = ((1 - s.rl[0] / rel) * 100).toFixed(0) + '%'; $('me-rl1').style.width = ((1 - s.rl[1] / rel) * 100).toFixed(0) + '%';
   $('me-wood').textContent = '木材 ' + s.wood;
@@ -1201,7 +1213,7 @@ function hud(dt) {
   scores().forEach((r, i) => { const row = document.createElement('div'); const rk = document.createElement('b'); rk.className = 'rk num'; rk.textContent = i + 1; const dot = document.createElement('i'); dot.className = 'dot'; dot.style.background = CREWS[r.crew].css; const n = document.createElement('span'); n.textContent = r.name; n.style.color = CREWS[r.crew].css; const k = document.createElement('b'); k.className = 'num'; k.textContent = r.k; row.append(rk, dot, n, k); if (me && r.id === me.id) row.className = 'you'; sb.appendChild(row); });
   const b = s.board;
   $('boardbox').style.display = b ? 'block' : 'none';
-  if (b) { const o = byId(b.with); const th = o ? boardTaps(o, s.id) : 0; $('tap-me').style.width = clamp(b.taps / (b.taps + th + 0.001), 0, 1) * 100 + '%'; $('tap-left').textContent = '連打！ ' + Math.max(0, 3.4 - b.t).toFixed(1); }
+  if (b) { const o = byId(b.with); const th = o ? boardTaps(o, s.id) : 0; $('tap-me').style.width = clamp(b.taps / (b.taps + th + 0.001), 0, 1) * 100 + '%'; $('tap-left').textContent = '右側を連打！ ' + Math.max(0, 3.4 - b.t).toFixed(1); }
 }
 
 // ------------------------------------------------------------------ online glue
@@ -1297,6 +1309,7 @@ function startMatch(seed) {
   if (me) camT.set(me.x, 0, me.z);
   matchT = 0; nextEvT = 40; nextItemT = 8; phase = 'play'; show(null);
   touch.hd = null; banner('出航！'); sfx.horn();
+  const hz = $('zones'); hz.classList.remove('on'); void hz.offsetWidth; hz.classList.add('on');
 }
 let endT = 0, winnerId = null, fwT = 0;
 function endMatch() { endSequence(scores().map((r) => [r.id, r.k])); }
@@ -1357,7 +1370,7 @@ function showcase() {
 
 // ------------------------------------------------------------------ menus
 const PANELS = ['p-title', 'p-ship', 'p-online', 'p-lobby', 'p-end', 'p-help'];
-function show(id) { for (const p of PANELS) $(p).hidden = p !== id; $('b-quit').hidden = !(phase === 'play'); $('ui').classList.toggle('clear', !id); if (phase !== 'play') $('b-special').hidden = true; document.body.classList.toggle('menu-mode', phase !== 'play' && phase !== 'end'); }
+function show(id) { for (const p of PANELS) $(p).hidden = p !== id; $('b-quit').hidden = !(phase === 'play'); $('ui').classList.toggle('clear', !id); if (phase !== 'play') { $('b-special').hidden = true; $('danger').classList.remove('on'); } document.body.classList.toggle('menu-mode', phase !== 'play' && phase !== 'end'); }
 let shipNext = null;
 function renderShipCards(el) {
   el.textContent = '';
@@ -1461,4 +1474,4 @@ renderer.setAnimationLoop(() => {
   renderer.setRenderTarget(null); renderer.render(postScene, postCam);
 });
 let AUTO = false;   // test hook: let the CPU sail the player's ship
-window.game = { setAuto: (v) => { AUTO = v; }, pump: (n) => { for (let i = 0; i < n; i++) { if (net) consume(); update(STEP); if (net && i % 4 === 0) publish(); } }, hostStart: () => hostStart(), enterRoom, get net() { return net; }, get ships() { return ships; }, get me() { return me; }, step: (n) => { for (let i = 0; i < n; i++) update(STEP); }, fire, touch, keys, get state() { return { phase, mode, matchT, ev, items: items.length, n: ships.length, aw: world.aw }; }, startSolo, setEvent: (t) => { ev = { i: ++evSeq, t, x: 0, z: 0, s: matchT, d: t === 'navy' ? 45 : 20, w: 0.5, k: [] }; nextEvT = matchT + 999; if (t === 'navy') spawnNavy(); }, scores, renderer };
+window.game = { startCustom: (types) => { mode = 'solo'; isHost = true; net = null; roster = types.map((t, i) => ({ i: i ? 'cpu' + i : 'you', nm: i ? 'CPU' + i : 'あなた', tp: t, c: i, o: i ? '' : 'local' })); startMatch((Math.random() * 1e9) | 0); me = byId('you'); for (const s of ships) { s.own = true; s.cpu = s !== me; } }, setAuto: (v) => { AUTO = v; }, pump: (n) => { for (let i = 0; i < n; i++) { if (net) consume(); update(STEP); if (net && i % 4 === 0) publish(); } }, hostStart: () => hostStart(), enterRoom, get net() { return net; }, get ships() { return ships; }, get me() { return me; }, step: (n) => { for (let i = 0; i < n; i++) update(STEP); }, fire, touch, keys, get state() { return { phase, mode, matchT, ev, items: items.length, n: ships.length, aw: world.aw }; }, startSolo, setEvent: (t) => { ev = { i: ++evSeq, t, x: 0, z: 0, s: matchT, d: t === 'navy' ? 45 : 20, w: 0.5, k: [] }; nextEvT = matchT + 999; if (t === 'navy') spawnNavy(); }, scores, renderer };

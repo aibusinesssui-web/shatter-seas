@@ -46,6 +46,16 @@
   .bar { height: 9px; background: #1b120a; box-shadow: 0 0 0 2px var(--deep), inset 0 2px 0 rgba(0,0,0,.4); position: relative; }
   .bar > i { position: absolute; inset: 0 auto 0 0; background: linear-gradient(180deg, #ffe08a, var(--brass) 60%, var(--brass2)); }
   .bar.leak > i { background: linear-gradient(180deg, #a8e2ff, #4fb3e8 60%, #2a78b0); }
+  .bar.leak.danger { animation: alarm .5s steps(2) infinite; } @keyframes alarm { 50% { box-shadow: 0 0 0 2px #ff4a3a, 0 0 10px #ff4a3a; } }
+  .tap { position: fixed; z-index: 1; width: 70px; height: 70px; margin: -35px 0 0 -35px; border-radius: 50%; pointer-events: none; box-shadow: 0 0 0 3px #ff9a2a, 0 0 16px #ff9a2a; animation: tap .4s ease-out forwards; }
+  @keyframes tap { from { transform: scale(.4); opacity: 1; } to { transform: scale(1.3); opacity: 0; } }
+  #zones { position: fixed; inset: 0; z-index: 1; pointer-events: none; display: none; }
+  #zones.on { display: grid; grid-template-columns: 1fr 1fr; animation: zfade 4.5s ease-in forwards; }
+  #zones div { display: grid; place-items: center; align-content: end; padding-bottom: 18vh; font-family: var(--disp); font-size: clamp(18px, 4vh, 28px); color: var(--brass3); -webkit-text-stroke: 1px #05101c; paint-order: stroke fill; text-shadow: 2px 2px 0 #05101c; }
+  #zones div + div { border-left: 2px dashed rgba(255, 240, 184, .5); background: rgba(255, 120, 40, .07); }
+  #zones div:first-child { background: rgba(80, 160, 255, .07); }
+  @keyframes zfade { 0%, 70% { opacity: 1; } 100% { opacity: 0; } }
+  #danger { position: fixed; inset: 0; pointer-events: none; box-shadow: inset 0 0 90px rgba(40, 140, 255, .55); opacity: 0; transition: opacity .3s; z-index: 1; } #danger.on { opacity: 1; animation: dpulse 1s ease-in-out infinite; } @keyframes dpulse { 50% { opacity: .45; } }
   .guns { display: grid; grid-template-columns: 18px 1fr 1fr; gap: 6px; align-items: center; }
   .guns span { height: 6px; background: #22344a; box-shadow: 0 0 0 1px var(--deep); position: relative; } .guns span > i { position: absolute; inset: 0 auto 0 0; background: #ffd870; }
   #me-wood { font-size: 11px; color: var(--dim); font-family: var(--num); }
@@ -182,8 +192,10 @@
   <div id="timer" class="plate num">3:00</div>
   <div id="rside"><div id="mm" class="plate"><canvas id="minimap" width="150" height="100"></canvas></div><div id="board" class="plate"></div></div>
   <div id="feed"></div>
-  <div id="boardbox" class="plate"><div id="tap-left">連打！</div><div class="tug"><u id="tap-me" style="width:50%"></u></div></div>
+  <div id="boardbox" class="plate"><div id="tap-left">右側を連打！</div><div class="tug"><u id="tap-me" style="width:50%"></u></div></div>
 </div>
+<div id="danger"></div>
+<div id="zones"><div>ドラッグで移動</div><div>タップで攻撃</div></div>
 <div id="banner"></div>
 <div id="toast"></div>
 <button id="b-special" class="ui-btn" hidden aria-label="特殊弾"><span id="sp-ic"></span><span id="sp-name">炸裂弾</span><span id="sp-pips"></span><span id="sp-n" hidden></span></button>
@@ -244,7 +256,7 @@
   <div class="panel plate" id="p-help" hidden>
     <h2>あそびかた</h2>
     <div class="help">
-      <p><b>操作</b>：ドラッグで進む。タップで大砲。遠いと帆、近いと喫水線を狙う。キーボードは矢印 / WASD、Space、特殊弾は F。</p>
+      <p><b>操作</b>：画面の左半分をドラッグで移動、右半分をタップで大砲（乗り込み中は連打）。遠いと帆、近いと喫水線を狙う。キーボードは矢印 / WASD、Space、特殊弾は F。</p>
       <p><b>勝敗</b>：3分間の撃沈数。穴から浸水すると沈む。沈んでもすぐ復活。</p>
       <p><b>拾う</b>：木材で修理。光の柱の樽はバフ、木箱は特殊弾（右下で発射）。</p>
       <p><b>乗り込み</b>：横に並んで減速すると連打勝負。勝てば修理・バフ・特殊弾。</p>
