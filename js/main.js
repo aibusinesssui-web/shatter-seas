@@ -754,8 +754,10 @@ function checkBoarding(s) {
     }
   }
 }
+// the other side's mash count: kept for two seconds after it resolves, so the side that resolves second
+// still compares against the real number (otherwise both ships would think they won)
 function boardTaps(o, sid) {
-  if (o.own) return o.board && o.board.with === sid ? o.board.taps : 0;
+  if (o.own) { if (o.board && o.board.with === sid) return o.board.taps; return o.lastTaps && o.lastTaps.with === sid && matchT - o.lastTaps.t < 2 ? o.lastTaps.taps : 0; }
   return o.netBoard && o.netBoard[0] === sid ? o.netBoard[1] : 0;
 }
 const battles = new Map();
@@ -812,7 +814,7 @@ function updateBoard(s, dt) {
   { const dx = o.x - s.x, dz = o.z - s.z, d = Math.hypot(dx, dz) || 1e-3, want = s.rad + o.rad + 3.0;
     if (d > s.rad + o.rad + 7) { s.board = null; s.boardCd[o.id] = matchT + 4; const bt = battles.get([s.id, o.id].sort().join('|')); if (bt) battles.delete([s.id, o.id].sort().join('|')); return; }
     const k = Math.min(1, dt * 3) * (o.own ? 0.5 : 1); s.x += dx / d * (d - want) * k; s.z += dz / d * (d - want) * k; }
-  if (s.cpu) { b.cpuT = (b.cpuT || 0) - dt; if (b.cpuT <= 0) { b.taps++; b.cpuT = 1 / rnd(5, 8.5); } }
+  if (s.cpu) { b.cpuT = (b.cpuT || 0) - dt; if (b.cpuT <= 0) { b.taps += s.st.board || 1; b.cpuT = 1 / rnd(5, 8.5); } }
   if (Math.random() < dt * 8) {
     const mid = new THREE.Vector3((s.x + o.x) / 2, 1.2, (s.z + o.z) / 2);
     sparksAt(mid.clone().add(new THREE.Vector3(rnd(-2, 2), rnd(0, 0.6), rnd(-2, 2))), 3);
@@ -820,8 +822,9 @@ function updateBoard(s, dt) {
   }
   if (b.t >= 3.4) {
     const mine = b.taps, theirs = boardTaps(o, s.id);
-    const win = mine > theirs || (mine === theirs && s.id < o.id);
-    s.boardCd[o.id] = matchT + 12; s.board = null;
+    let win = mine > theirs || (mine === theirs && s.id < o.id);
+    if (o.lastTaps && o.lastTaps.with === s.id && matchT - o.lastTaps.t < 0.5) win = !o.lastTaps.win;   // the other side already decided: agree with it
+    s.boardCd[o.id] = matchT + 12; s.board = null; s.lastTaps = { with: o.id, taps: mine, t: matchT, win };
     { const bt = battles.get([s.id, o.id].sort().join('|')); if (bt && !bt.done) { bt.done = true; bt.endT = 0; bt.winner = win ? s.id : o.id; } }
     if (s === me) { lastBoard = { win, t: 1.6 }; banner(win ? '乗り込み成功！' : '撃退された…'); }
     if (win) {
@@ -898,18 +901,29 @@ function aiInput(s, dt) {
     const pref = Math.max(8, s.st.range * LV.close), a = head(foe.x, foe.z), rel = wrap(a - s.h);
     want = a - (rel >= 0 ? 1 : -1) * (fd > pref * 1.35 ? 0.35 : fd > pref * 1.1 ? 0.95 : fd < pref * 0.55 ? 2.2 : Math.PI / 2);
   }
+  // a boarding run: come alongside the enemy, match its heading and slow down (marines love this; weak CPUs never try)
+  let boarding = false;
+  if (foe && LV.smart && BOARD_AI && !s.npc) {
+    s.planT = (s.planT || 0) - dt;
+    if (s.planT <= 0) { s.planT = rnd(6, 12); s.plan = Math.random() < (s.st.board ? 0.7 : 0.25) * (LV.hunt ? 1.2 : 1); }
+    if (s.plan && fd < 24 && !(s.boardCd[foe.id] > matchT) && !foe.board) {
+      const fr = foe.right(), side = (s.x - foe.x) * fr.x + (s.z - foe.z) * fr.z >= 0 ? 1 : -1;
+      const tx = foe.x + fr.x * side * (s.rad + foe.rad + 2.4), tz = foe.z + fr.z * side * (s.rad + foe.rad + 2.4), dT = Math.hypot(tx - s.x, tz - s.z);
+      want = dT > 3 ? head(tx, tz) : foe.h; boarding = true; s.boardThr = dT > 3 ? clamp(dT / 12, 0.35, 0.9) : 0.12;
+    }
+  }
   // grab nearby buffs, and planks when hurt
   let goal = null, gd = 1e9;
   for (const it of items) { const d = Math.hypot(it.x - s.x, it.z - s.z); if (d < 24 && d < gd) { gd = d; goal = it; } }
   if (!goal && s.lost.length > 60 * s.size && fd > 12) for (const p of P.planks.items) { if (p.src === s && p.t < 8) continue; const d = Math.hypot(p.p.x - s.x, p.p.z - s.z); if (d < 20 && d < gd) { gd = d; goal = { x: p.p.x, z: p.p.z }; } }
-  if (goal && (fd > s.st.range * 0.7 || !foe || s.sink / s.sinkAt > 0.5)) want = head(goal.x, goal.z);
+  if (goal && !boarding && (fd > s.st.range * 0.7 || !foe || s.sink / s.sinkAt > 0.5)) want = head(goal.x, goal.z);
   // flee threats
   for (const t of tentacles.values()) if (matchT < t.at && Math.hypot(t.x - s.x, t.z - s.z) < 6) want = head(s.x * 2 - t.x, s.z * 2 - t.z);
   if (evActive('whirl') && Math.hypot(ev.x - s.x, ev.z - s.z) < 13) want = head(s.x * 2 - ev.x, s.z * 2 - ev.z) + 0.5;
   if (Math.abs(s.x) > world.aw - 8 || Math.abs(s.z) > world.az - 7) want = head(0, 0);
   const fx = s.x + Math.cos(s.h) * (s.half + 6), fz = s.z - Math.sin(s.h) * (s.half + 6);
   for (const c of world.isles) if (Math.hypot(fx - c.x, fz - c.z) < c.r + 4.5) { const side = wrap(head(c.x, c.z) - s.h); want = s.h - (side >= 0 ? 1 : -1) * 1.1; }
-  o.target = want; o.thr = fd < 9 ? 0.45 : 0.85;
+  o.target = want; o.thr = boarding ? s.boardThr : fd < 9 ? 0.45 : 0.85;
   s.aiT -= dt;
   if (foe) { const rel = wrap(head(foe.x, foe.z) - s.h); const L = s.npc ? CPU_LV[1] : CPU_LV[cpuLevel]; if (fd < s.st.range && Math.abs(Math.abs(rel) - Math.PI / 2) < L.arc && s.aiT <= 0) { if (s.ammo && L.smart && fd < s.st.range * 0.8) o.special = true; else o.fire = true; s.aiT = rnd(L.gap[0], L.gap[1]); } }
   return o;
@@ -1345,7 +1359,7 @@ function publish() {
   if (!net || !net.nr) return;
   const sh = ships.filter((s) => s.own).map((s) => ({
     i: s.id, e: s.ep, s: [r2(s.x), r2(s.z), r2(s.h), r2(s.v), r2(s.sink), r2(s.roll), r2(s.list), s.alive ? 1 : 0, r2(s.turn), Math.round(s.hullFrac() * 1000), flagsOf(s)],
-    o: s.ops.slice(-8), vo: s.vols.slice(-2), kc: meta[s.id] ? meta[s.id].kc : {}, bt: s.board ? [s.board.with, s.board.taps] : null
+    o: s.ops.slice(-8), vo: s.vols.slice(-2), kc: meta[s.id] ? meta[s.id].kc : {}, bt: s.board ? [s.board.with, s.board.taps] : s.lastTaps && matchT - s.lastTaps.t < 2 ? [s.lastTaps.with, s.lastTaps.taps] : null
   }));
   const pr = { v: 3, nm: myName || '船長', tp: myType, host: isHost && mode === 'online' ? 1 : 0, sh: phase === 'play' || phase === 'end' ? sh : [], tk: takenIds.slice(-6) };
   if (isHost) pr.g = { m: matchId, st: phase === 'lobby' ? 'lobby' : phase, seed: world.seed, n: roster.length, mt: r2(matchT), ro: roster, it: hostItems, ev, rk: phase === 'end' ? scores().map((r) => [r.id, r.k]) : null };
@@ -1595,5 +1609,5 @@ renderer.setAnimationLoop(() => {
   scene.overrideMaterial = normalMat; renderer.setRenderTarget(normalRT); renderer.render(scene, camera); scene.overrideMaterial = null;
   renderer.setRenderTarget(null); renderer.render(postScene, postCam);
 });
-let AUTO = false, PAUSED = false;   // test hook: let the CPU sail the player's ship
-window.game = { pause: (v) => { PAUSED = v; }, get battles() { return [...battles.values()].map((b) => ({ t: b.t, done: b.done, line: b.line, sol: Object.values(SOL).reduce((a, v) => a + v.body.items.length, 0) })); }, startCustom: (types) => { mode = 'solo'; isHost = true; net = null; roster = types.map((t, i) => ({ i: i ? 'cpu' + i : 'you', nm: i ? 'CPU' + i : 'あなた', tp: t, c: i, o: i ? '' : 'local' })); startMatch((Math.random() * 1e9) | 0); me = byId('you'); for (const s of ships) { s.own = true; s.cpu = s !== me; } }, setAuto: (v) => { AUTO = v; }, pump: (n) => { for (let i = 0; i < n; i++) { if (net) consume(); update(STEP); if (net && i % 4 === 0) publish(); } }, hostStart: () => hostStart(), enterRoom, get net() { return net; }, get ships() { return ships; }, get me() { return me; }, step: (n) => { for (let i = 0; i < n; i++) update(STEP); }, fire, touch, keys, get state() { return { phase, mode, matchT, ev, items: items.length, n: ships.length, aw: world.aw }; }, startSolo, setEvent: (t) => { ev = { i: ++evSeq, t, x: 0, z: 0, s: matchT, d: t === 'navy' ? 45 : 20, w: 0.5, k: [] }; nextEvT = matchT + 999; if (t === 'navy') spawnNavy(); }, scores, renderer };
+let AUTO = false, PAUSED = false, BOARD_AI = true;   // test hook: let the CPU sail the player's ship
+window.game = { setBoardAI: (v) => { BOARD_AI = v; }, pause: (v) => { PAUSED = v; }, get battles() { return [...battles.values()].map((b) => ({ t: b.t, done: b.done, line: b.line, sol: Object.values(SOL).reduce((a, v) => a + v.body.items.length, 0) })); }, startCustom: (types) => { mode = 'solo'; isHost = true; net = null; roster = types.map((t, i) => ({ i: i ? 'cpu' + i : 'you', nm: i ? 'CPU' + i : 'あなた', tp: t, c: i, o: i ? '' : 'local' })); startMatch((Math.random() * 1e9) | 0); me = byId('you'); for (const s of ships) { s.own = true; s.cpu = s !== me; } }, setAuto: (v) => { AUTO = v; }, pump: (n) => { for (let i = 0; i < n; i++) { if (net) consume(); update(STEP); if (net && i % 4 === 0) publish(); } }, hostStart: () => hostStart(), enterRoom, get net() { return net; }, get ships() { return ships; }, get me() { return me; }, step: (n) => { for (let i = 0; i < n; i++) update(STEP); }, fire, touch, keys, get state() { return { phase, mode, matchT, ev, items: items.length, n: ships.length, aw: world.aw }; }, startSolo, setEvent: (t) => { ev = { i: ++evSeq, t, x: 0, z: 0, s: matchT, d: t === 'navy' ? 45 : 20, w: 0.5, k: [] }; nextEvT = matchT + 999; if (t === 'navy') spawnNavy(); }, scores, renderer };
