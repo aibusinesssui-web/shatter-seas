@@ -235,16 +235,30 @@ function buildWorld(seed, n) {
 }
 
 // ------------------------------------------------------------------ particle pools (instanced cubes)
-// a boarding soldier, 3x7x3 voxels: the coat is white so the instance colour paints it in the crew's colour
-function soldierGeo(coat) {
-  const g = new Grid(3, 7, 3), COL = { 1: '#2b2b33', 2: '#ffffff', 3: '#f0c8a0', 4: '#141418', 5: '#d8dde6' };
-  for (const z of [0, 2]) for (let y = 0; y <= 1; y++) g.set(1, y, z, 1);
-  for (let y = 2; y <= 4; y++) for (let x = 0; x <= 2; x++) for (let z = 0; z <= 2; z++) if (!(y === 4 && x !== 1 && z !== 1)) g.set(x, y, z, 2);   // broad coat with shoulders
-  g.set(1, 5, 1, 3); g.set(1, 6, 1, 4);                            // face and a small hat
-  for (let y = 4; y <= 6; y++) g.set(2, y, 0, 5);                  // a cutlass held up
-  const keep = (id) => (coat ? id === 2 : id !== 2);
-  const only = new Grid(3, 7, 3); for (let i = 0; i < g.d.length; i++) if (g.d[i] && keep(g.d[i])) only.d[i] = g.d[i];
-  return meshGrid(only, (id) => new THREE.Color(COL[id]), 0.24, 1.5, 0, 1.5).geo;
+// Boarding soldiers, 3x8x3 voxels, one look per ship type. Part 2 is the crew colour (drawn white and painted by the
+// instance colour), so a soldier always shows which crew it fights for; everything else keeps its own colours.
+const SOL_COL = { 1: '#2b2b33', 3: '#f0c8a0', 4: '#141418', 5: '#cfd6e0', 6: '#f2f2ee', 7: '#e8e2cc', 8: '#7dffb0', 9: '#1d2c55', 10: '#e7b84a', 11: '#6b4526', 12: '#8a8f98' };
+const SOLDIERS = {
+  // pirate: crew-colour coat, brown belt, black tricorn, cutlass
+  brig: (S) => { solLegs(S, 1, 11); solTorso(S, 2); for (let z = 0; z <= 2; z++) S(2, 2, z, 11); S(1, 5, 1, 3); for (let z = 0; z <= 2; z++) S(1, 6, z, 4); S(0, 6, 1, 4); S(2, 6, 1, 4); solSword(S, 5); },
+  // corsair: white shirt under a crew-colour vest, bandana with a tail, short blade
+  sloop: (S) => { solLegs(S, 6, 11); solTorso(S, 2); for (let y = 2; y <= 4; y++) S(2, y, 1, 6); S(1, 5, 1, 3); S(1, 6, 1, 2); S(0, 6, 1, 2); S(0, 5, 2, 2); for (let y = 4; y <= 5; y++) S(2, y, 0, 5); },
+  // conquistador: steel breastplate and a crested morion helmet
+  galleon: (S) => { solLegs(S, 1, 4); solTorso(S, 2); for (let y = 2; y <= 4; y++) for (let z = 0; z <= 2; z++) S(2, y, z, 5); S(1, 5, 1, 3); for (let x = 0; x <= 2; x++) S(x, 6, 1, 5); S(1, 6, 0, 5); S(1, 6, 2, 5); S(1, 7, 1, 5); solSword(S, 5); },
+  // skeleton: bone legs and ribs, a crew-colour rag, glowing eyes, a rusty blade
+  ghost: (S) => { for (const z of [0, 2]) { S(1, 0, z, 7); S(1, 1, z, 7); } for (let y = 2; y <= 4; y++) { S(1, y, 1, 7); if (y !== 3) { S(1, y, 0, 7); S(1, y, 2, 7); } } for (let z = 0; z <= 2; z++) S(1, 3, z, 2); S(0, 4, 0, 2); S(1, 5, 1, 7); S(2, 5, 1, 8); S(1, 6, 1, 7); for (let y = 3; y <= 5; y++) S(2, y, 0, 11); },
+  // navy sailor: blue coat with a crew-colour sash, white trousers, black bicorne with a gold cockade
+  navy: (S) => { solLegs(S, 6, 4); solTorso(S, 9); S(2, 2, 0, 2); S(2, 3, 1, 2); S(2, 4, 2, 2); S(1, 5, 1, 3); for (let x = 0; x <= 2; x++) S(x, 6, 1, 4); S(2, 7, 1, 10); solSword(S, 5); },
+  // marine: crew-colour coat with white cross-belts, white trousers, tall shako, musket with bayonet
+  marines: (S) => { solLegs(S, 6, 4); solTorso(S, 2); S(2, 2, 0, 6); S(2, 3, 1, 6); S(2, 4, 2, 6); S(2, 4, 0, 6); S(2, 2, 2, 6); S(1, 5, 1, 3); S(1, 6, 1, 4); S(1, 7, 1, 4); S(2, 6, 1, 10); for (let y = 2; y <= 6; y++) S(2, y, 2, 11); S(2, 7, 2, 12); }
+};
+function solLegs(S, c, boot) { for (const z of [0, 2]) { S(1, 0, z, boot); S(1, 1, z, c); } }
+function solTorso(S, c) { for (let y = 2; y <= 4; y++) for (let x = 0; x <= 2; x++) for (let z = 0; z <= 2; z++) if (!(y === 4 && x !== 1 && z !== 1)) S(x, y, z, c); }
+function solSword(S, c) { for (let y = 4; y <= 6; y++) S(2, y, 0, c); }
+function soldierGeo(type, coat) {
+  const g = new Grid(3, 8, 3); SOLDIERS[type]((x, y, z, id) => g.set(x, y, z, id));
+  const only = new Grid(3, 8, 3); for (let i = 0; i < g.d.length; i++) if (g.d[i] && (coat ? g.d[i] === 2 : g.d[i] !== 2)) only.d[i] = g.d[i];
+  return meshGrid(only, (id) => new THREE.Color(id === 2 ? '#ffffff' : SOL_COL[id]), 0.24, 1.5, 0, 1.5).geo;
 }
 class Pool {
   constructor(geo, mat, max, shadow) {
@@ -272,11 +286,12 @@ const P = {
   planks: new Pool(new THREE.BoxGeometry(0.95, 0.18, 0.34), toon('#ffffff'), 300, true),
   rain: new Pool(new THREE.BoxGeometry(0.05, 0.7, 0.05), basic('#bcd8ef'), 500, false),
   crew: new Pool(new THREE.BoxGeometry(0.28, 0.5, 0.28), toon('#ffffff'), 60, true),
-  solBody: new Pool(soldierGeo(true), voxMat, 80, true),
-  solRest: new Pool(soldierGeo(false), voxMat, 80, true),
+
   bridge: new Pool(new THREE.BoxGeometry(1, 0.14, 0.7), toon('#8a5d36'), 30, true)
 };
 const C = (hex) => new THREE.Color(hex);
+const SOL = {};
+for (const k of TYPE_KEYS) SOL[k] = { body: new Pool(soldierGeo(k, true), voxMat, 40, true), rest: new Pool(soldierGeo(k, false), voxMat, 40, true) };
 const FIRE_COLS = ['#fff3b0', '#ffd23a', '#ff8a2a', '#ff4a1a'].map(C), GREEN_FIRE = ['#e8fff0', '#9dffc4', '#3ad87a'].map(C);
 function smokeAt(p, n, o = {}) {
   for (let i = 0; i < n; i++) {
@@ -730,9 +745,10 @@ function checkBoarding(s) {
     if (!pairOk(s, o) || (o.board && o.board.with !== s.id)) continue;
     const d = Math.hypot(o.x - s.x, o.z - s.z), dh = wrap(o.h - s.h);
     if (d < s.rad + o.rad + 3.6 && Math.abs(s.v) < 4.8 && Math.abs(o.v) < 4.8 && Math.abs(Math.sin(dh)) < 0.75) {
-      s.board = { with: o.id, t: 0, taps: 0 }; s.v = 0;
+      s.board = { with: o.id, t: 0, taps: 0 }; s.v = 0; s.turn = 0;
+      if (o.own && !o.board) { o.board = { with: s.id, t: 0, taps: 0 }; o.v = 0; o.turn = 0; }   // both ships enter the fight on the same frame
       const key = [s.id, o.id].sort().join('|');
-      if (!battles.has(key)) battles.set(key, { a: s.id, b: o.id, t: 0, done: false, endT: 0, winner: null, ph: Array.from({ length: 10 }, () => Math.random() * 6.28), fell: [] });
+      if (!battles.has(key)) battles.set(key, { a: s.id, b: o.id, t: 0, done: false, endT: 0, winner: null, ph: Array.from({ length: 10 }, () => Math.random() * 6.28), fell: [], len0: Math.hypot(o.x - s.x, o.z - s.z) - s.rad - o.rad + 2.2 });
       if (s === me || o === me) { banner('乗り込み！'); sfx.horn(); }
       return;
     }
@@ -748,10 +764,10 @@ function deckY(s) { return s.group.position.y + (s.b.deck - s.WL + 1) * V; }
 // soldiers run to a line between the ships, fight there (the line moves toward the side that is losing the mash),
 // then the winners storm the other deck and the losers go over the side
 function updateBattles(dt) {
-  P.solBody.items = []; P.solRest.items = []; P.bridge.items = [];
+  for (const k in SOL) { SOL[k].body.items = []; SOL[k].rest.items = []; } P.bridge.items = [];
   for (const [key, bt] of battles) {
     const A = byId(bt.a), B = byId(bt.b);
-    if (!A || !B || (bt.done && bt.endT > 1.8)) { battles.delete(key); continue; }
+    if (!A || !B || (bt.done && bt.endT > 1.8) || (!bt.done && Math.hypot(B.x - A.x, B.z - A.z) > A.rad + B.rad + 7)) { battles.delete(key); continue; }
     bt.t += dt; if (bt.done) bt.endT += dt;
     const dir = new THREE.Vector3(B.x - A.x, 0, B.z - A.z), dist = dir.length(); dir.normalize();
     const lat = new THREE.Vector3(-dir.z, 0, dir.x);
@@ -761,7 +777,7 @@ function updateBattles(dt) {
     const mid = new THREE.Vector3(A.x, 0, A.z).addScaledVector(dir, dist * (0.3 + 0.4 * bt.line));
     const yA = deckY(A), yB = deckY(B), yMid = (yA + yB) / 2;
     // three gangplanks across the gap (they drop away once the fight is over)
-    if (!bt.done || bt.endT < 1.2) for (let k = -1; k <= 1; k++) { const c = new THREE.Vector3((A.x + B.x) / 2, yMid - 0.08 - (bt.done ? bt.endT * bt.endT * 3 : 0), (A.z + B.z) / 2).addScaledVector(lat, k * 1.8); P.bridge.items.push({ p: c, yaw: Math.atan2(-dir.z, dir.x), len: Math.max(1, dist - A.rad - B.rad + 2.2) }); }
+    if (!bt.done || bt.endT < 1.2) for (let k = -1; k <= 1; k++) { const c = new THREE.Vector3((A.x + B.x) / 2, yMid - 0.08 - (bt.done ? bt.endT * bt.endT * 3 : 0), (A.z + B.z) / 2).addScaledVector(lat, k * 1.8); P.bridge.items.push({ p: c, yaw: Math.atan2(-dir.z, dir.x), len: clamp(dist - A.rad - B.rad + 2.2, 1, bt.len0 + 1.5) }); }
     for (let i = 0; i < 10; i++) {
       const mine = i < 5, S = mine ? A : B, k = i % 5, sign = mine ? -1 : 1, ph = bt.ph[i];
       const start = new THREE.Vector3(S.x, 0, S.z).addScaledVector(dir, -sign * S.rad * 0.4).addScaledVector(lat, (k - 2) * 1.0);
@@ -781,8 +797,9 @@ function updateBattles(dt) {
       if (gone) continue;
       const yaw = Math.atan2(-dir.z * -sign, dir.x * -sign);
       const col = C(CREWS[S.crew].css);
-      P.solBody.items.push({ p: new THREE.Vector3(p.x, y, p.z), yaw, swing, color: col });
-      P.solRest.items.push({ p: new THREE.Vector3(p.x, y, p.z), yaw, swing, color: null });
+      const SP = SOL[S.type] || SOL.brig;
+      SP.body.items.push({ p: new THREE.Vector3(p.x, y, p.z), yaw, swing, color: col });
+      SP.rest.items.push({ p: new THREE.Vector3(p.x, y, p.z), yaw, swing, color: null });
     }
   }
 }
@@ -790,7 +807,11 @@ function updateBoard(s, dt) {
   const b = s.board; if (!b) return;
   const o = byId(b.with);
   if (!o || !o.alive || !s.alive) { s.board = null; return; }
-  b.t += dt; s.v = 0;
+  b.t += dt; s.v = 0; s.turn = 0;
+  // hold the pair side by side at a fixed gap; if the other ship has sailed away anyway, the boarding is off
+  { const dx = o.x - s.x, dz = o.z - s.z, d = Math.hypot(dx, dz) || 1e-3, want = s.rad + o.rad + 3.0;
+    if (d > s.rad + o.rad + 7) { s.board = null; s.boardCd[o.id] = matchT + 4; const bt = battles.get([s.id, o.id].sort().join('|')); if (bt) battles.delete([s.id, o.id].sort().join('|')); return; }
+    const k = Math.min(1, dt * 3) * (o.own ? 0.5 : 1); s.x += dx / d * (d - want) * k; s.z += dz / d * (d - want) * k; }
   if (s.cpu) { b.cpuT = (b.cpuT || 0) - dt; if (b.cpuT <= 0) { b.taps++; b.cpuT = 1 / rnd(5, 8.5); } }
   if (Math.random() < dt * 8) {
     const mid = new THREE.Vector3((s.x + o.x) / 2, 1.2, (s.z + o.z) / 2);
@@ -1188,7 +1209,7 @@ function drawPools() {
   flushPool(P.planks, (o, d) => { d.position.set(o.p.x, 0.04 + Math.sin(time * 2 + o.ph) * 0.05, o.p.z); d.rotation.set(Math.sin(time * 1.7 + o.ph) * 0.12, o.rot, 0); const k = o.life - o.t < 1 ? o.life - o.t : 1; d.scale.setScalar(Math.max(0.01, k)); });
   flushPool(P.rain, (o, d) => { d.position.copy(o.p); d.rotation.set(0.15, 0, 0.1); d.scale.setScalar(1); });
   flushPool(P.bridge, (o, d) => { d.position.copy(o.p); d.rotation.set(0, o.yaw, 0); d.scale.set(o.len, 1, 1); });
-  for (const pool of [P.solBody, P.solRest]) flushPool(pool, (o, d) => { d.position.copy(o.p); d.rotation.set(o.swing * 0.35, o.yaw, 0, 'YXZ'); d.scale.setScalar(1); });
+  for (const k in SOL) for (const pool of [SOL[k].body, SOL[k].rest]) flushPool(pool, (o, d) => { d.position.copy(o.p); d.rotation.set(o.swing * 0.35, o.yaw, 0, 'YXZ'); d.scale.setScalar(1); });
   flushPool(P.crew, (o, d) => { const k = o.t / o.life; d.position.lerpVectors(o.a, o.b, k); d.position.y += Math.sin(k * Math.PI) * 2; d.rotation.set(0, 0, k * 6); d.scale.setScalar(1); });
 }
 
@@ -1575,4 +1596,4 @@ renderer.setAnimationLoop(() => {
   renderer.setRenderTarget(null); renderer.render(postScene, postCam);
 });
 let AUTO = false, PAUSED = false;   // test hook: let the CPU sail the player's ship
-window.game = { pause: (v) => { PAUSED = v; }, get battles() { return [...battles.values()].map((b) => ({ t: b.t, done: b.done, line: b.line, sol: P.solBody.items.length })); }, startCustom: (types) => { mode = 'solo'; isHost = true; net = null; roster = types.map((t, i) => ({ i: i ? 'cpu' + i : 'you', nm: i ? 'CPU' + i : 'あなた', tp: t, c: i, o: i ? '' : 'local' })); startMatch((Math.random() * 1e9) | 0); me = byId('you'); for (const s of ships) { s.own = true; s.cpu = s !== me; } }, setAuto: (v) => { AUTO = v; }, pump: (n) => { for (let i = 0; i < n; i++) { if (net) consume(); update(STEP); if (net && i % 4 === 0) publish(); } }, hostStart: () => hostStart(), enterRoom, get net() { return net; }, get ships() { return ships; }, get me() { return me; }, step: (n) => { for (let i = 0; i < n; i++) update(STEP); }, fire, touch, keys, get state() { return { phase, mode, matchT, ev, items: items.length, n: ships.length, aw: world.aw }; }, startSolo, setEvent: (t) => { ev = { i: ++evSeq, t, x: 0, z: 0, s: matchT, d: t === 'navy' ? 45 : 20, w: 0.5, k: [] }; nextEvT = matchT + 999; if (t === 'navy') spawnNavy(); }, scores, renderer };
+window.game = { pause: (v) => { PAUSED = v; }, get battles() { return [...battles.values()].map((b) => ({ t: b.t, done: b.done, line: b.line, sol: Object.values(SOL).reduce((a, v) => a + v.body.items.length, 0) })); }, startCustom: (types) => { mode = 'solo'; isHost = true; net = null; roster = types.map((t, i) => ({ i: i ? 'cpu' + i : 'you', nm: i ? 'CPU' + i : 'あなた', tp: t, c: i, o: i ? '' : 'local' })); startMatch((Math.random() * 1e9) | 0); me = byId('you'); for (const s of ships) { s.own = true; s.cpu = s !== me; } }, setAuto: (v) => { AUTO = v; }, pump: (n) => { for (let i = 0; i < n; i++) { if (net) consume(); update(STEP); if (net && i % 4 === 0) publish(); } }, hostStart: () => hostStart(), enterRoom, get net() { return net; }, get ships() { return ships; }, get me() { return me; }, step: (n) => { for (let i = 0; i < n; i++) update(STEP); }, fire, touch, keys, get state() { return { phase, mode, matchT, ev, items: items.length, n: ships.length, aw: world.aw }; }, startSolo, setEvent: (t) => { ev = { i: ++evSeq, t, x: 0, z: 0, s: matchT, d: t === 'navy' ? 45 : 20, w: 0.5, k: [] }; nextEvT = matchT + 999; if (t === 'navy') spawnNavy(); }, scores, renderer };
