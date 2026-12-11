@@ -2,7 +2,7 @@
 
 ボクセルでできた海賊船で撃ち合う、ブラウザ用の対戦ゲームです。最大6隻（オンライン対戦・CPU戦）。
 
-**遊ぶ:** https://aibusinesssui-web.github.io/pirate-voxel/
+**遊ぶ:** https://aibusinesssui-web.github.io/shatter-seas/
 
 - ドラッグで進む、タップで大砲を撃つ（キーボードは矢印 / WASD・Space・F）
 - オンライン対戦は部屋コード方式。部屋を作った人のブラウザが中継役になり、プレイヤーどうしは WebRTC でつながります。

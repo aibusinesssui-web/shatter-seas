@@ -32,7 +32,7 @@ export const TYPES = {
     aft: { at: -17, deck: 15, top: 17 }, fore: { at: 21, deck: 13, top: 14 },
     guns: [15, 22, 29, 36, 43],
     masts: [{ x: 16, top: 40, sails: [[20, 33, 5.5, 4]] }, { x: 29, top: 50, sails: [[19, 31, 8.5, 7.5], [33, 44, 7, 5.5]], flag: true, nest: 46 }, { x: 42, top: 45, sails: [[18, 29, 7.5, 6.5], [31, 40, 6, 5]] }],
-    stats: { speed: 8.8, turn: 0.95, reload: 2.6, power: 1.05, regen: 0, range: 26, armor: 1.0 }
+    stats: { speed: 8.8, turn: 0.95, reload: 2.6, power: 1.05, regen: 0, range: 26, armor: 0.95 }
   },
   sloop: {
     name: 'スループ', tag: '快速型', desc: '小さく速く、よく曲がる。装填も早いが船体はもろい。',
@@ -40,7 +40,7 @@ export const TYPES = {
     aft: { at: -14, deck: 12, top: 13 }, fore: null,
     guns: [13, 21, 29], jib: true,
     masts: [{ x: 24, top: 46, sails: [[14, 28, 7, 6], [30, 41, 5.5, 4.5]], flag: true, nest: 42 }],
-    stats: { speed: 11, turn: 1.3, reload: 1.45, power: 1.05, regen: 0, range: 20, armor: 0.93 }
+    stats: { speed: 11, turn: 1.3, reload: 1.45, power: 1.05, regen: 0, range: 21, armor: 0.88 }
   },
   galleon: {
     name: 'ガレオン', tag: '重装型', desc: '巨大で頑丈、大砲7門。遅くて曲がりにくい。',
@@ -75,7 +75,7 @@ export const TYPES = {
     guns: [16, 24, 32, 40], flagStyle: 'anchor', soldiers: true,
     masts: [{ x: 20, top: 44, sails: [[19, 31, 7.5, 6.5], [33, 40, 5.5, 4.5]], flag: true, nest: 41 }, { x: 36, top: 40, sails: [[18, 28, 7, 6], [30, 36, 5, 4]] }],
     hex: { 1: '#2b3138', 2: '#46515c', 3: '#55616d', 6: '#2a3036', 7: '#d8d8d8', 10: '#f2f2ee' },
-    stats: { speed: 9.2, turn: 1.05, reload: 2.0, power: 1.05, regen: 0, board: 2.0, range: 18, armor: 1.0 }
+    stats: { speed: 9.2, turn: 1.05, reload: 2.1, power: 1.05, regen: 0, board: 2.0, range: 18, armor: 1.0 }
   }
 };
 export const TYPE_KEYS = ['brig', 'sloop', 'galleon', 'ghost', 'navy', 'marines'];
