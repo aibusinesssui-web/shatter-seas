@@ -917,9 +917,10 @@ function aiInput(s, dt) {
   let foe = null, fd = 1e9;
   const LV = s.npc ? CPU_LV[1] : CPU_LV[cpuLevel];
   let best = 1e9;
+  if (bCacheT !== matchT) { bCacheT = matchT; bCache = bountyNow(); }   // once per frame, shared by every CPU
   for (const x of ships) if (x !== s && x.alive && !(s.npc && x.npc)) {
     const d = Math.hypot(x.x - s.x, x.z - s.z), hurt = x.sink / x.sinkAt + (1 - x.hullFrac());
-    const score = d * (LV.hunt ? 1 - Math.min(0.6, hurt * 0.8) : 1);          // strong CPUs go for the ship that is already sinking
+    const score = d * (LV.hunt ? 1 - Math.min(0.6, hurt * 0.8) : 1) * (x.id === bCache && !s.npc ? 0.55 : 1);   // strong CPUs go for the ship that is already sinking; every CPU prefers the bounty
     if (score < best) { best = score; fd = d; foe = x; }
   }
   const head = (x, z) => Math.atan2(-(z - s.z), x - s.x);
@@ -1354,7 +1355,7 @@ function popText(p, t, col) {
 function feed(t) { const e = document.createElement('div'); e.textContent = t; $('feed').prepend(e); setTimeout(() => e.remove(), 5000); while ($('feed').children.length > 4) $('feed').lastChild.remove(); }
 // bounty: a leader 3+ kills ahead of second place is worth 2 kills to whoever sinks them. Everyone works it out
 // from the same synced kill table, so no extra network data is needed.
-let bountyId = null;
+let bountyId = null, bCache = null, bCacheT = -1;
 function bountyNow() {
   if (phase !== 'play') return null;
   const sc = scores();
