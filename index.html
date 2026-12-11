@@ -110,7 +110,7 @@
   #confetti i { position: absolute; top: -20px; width: 9px; height: 14px; animation: fall 3.4s linear forwards; }
   @keyframes fall { to { transform: translateY(110vh) rotate(var(--r)); } }
   #results .rin { display: grid; grid-template-columns: 2.4em 1fr auto; align-items: center; animation: rin .45s cubic-bezier(.2,1.4,.4,1) both; }
-  #results .rin.you { box-shadow: inset 0 0 0 2px #fff; } #results .rin .rk svg { width: 26px; height: 18px; } #results .rin b.num { font-size: 20px; color: var(--brass3); }
+  #results .rin.you { box-shadow: inset 0 0 0 2px #fff; } #results .rin .rk svg { width: 26px; height: 18px; } #results .rin b.num { font-size: 20px; color: var(--brass3); } #results .rin .dth { font-size: 11px; color: var(--dim); margin-left: 6px; font-weight: 400; }
   @keyframes rin { from { opacity: 0; transform: translateX(-40px); } }
   @media (prefers-reduced-motion: reduce) { #b-special::before, #b-special::after, .logo::after, .shards i { animation: none; } }
   @keyframes pulse { 50% { filter: brightness(1.18); } }
@@ -262,7 +262,8 @@
     <div class="help">
       <p><b>操作</b>：画面の左半分をドラッグで移動、右半分をタップで大砲（乗り込み中は連打）。遠いと帆、近いと喫水線を狙う。キーボードは矢印 / WASD、Space、特殊弾は F。</p>
       <p><b>勝敗</b>：3分間の撃沈数。穴から浸水すると沈む。沈んでもすぐ復活。</p>
-      <p><b>拾う</b>：木材で修理。光の柱の樽はバフ、木箱は特殊弾（右下で発射）。</p>
+      <p><b>拾う</b>：木材で修理。光の柱の樽はバフ（連射・火薬・追い風・修理・鉄壁・遠眼鏡）、木箱は特殊弾（炸裂・鎖・火炎・散弾・穿孔／右下で発射）。</p>
+      <p><b>順位</b>：撃破数が多い順。同じなら沈んだ回数が少ない方が上。</p>
       <p><b>乗り込み</b>：横に並んで減速すると連打勝負。勝てば修理・バフ・特殊弾。</p>
       <p><b>射程</b>：船ごとに届く距離が違う。届かない弾は手前に落ちる。</p>
       <p><b>脅威</b>：クラーケン、大渦、嵐と落雷、海軍の巡視艦。</p>
