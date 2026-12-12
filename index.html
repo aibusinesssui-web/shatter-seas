@@ -21,8 +21,9 @@
   :root { --navy: #081a2c; --deep: #05101c; --brass: #e7b84a; --brass2: #a87c1a; --brass3: #fff0b8; --fire: #ff7a2a; --ink: #f6ecd2; --dim: #9fbad1;
     --disp: "Dela Gothic One", "DotGothic16", sans-serif; --pix: "DotGothic16", "Hiragino Sans", "Yu Gothic UI", Meiryo, sans-serif; --num: "Silkscreen", "DotGothic16", monospace; }
   html, body { margin: 0; height: 100%; overflow: hidden; background: var(--deep); overscroll-behavior: none; }
+  body { position: fixed; inset: 0; width: 100%; }
   body { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; font-family: var(--pix); color: var(--ink); }
-  canvas#c { display: block; width: 100vw; height: 100vh; touch-action: none; }
+  canvas#c { display: block; position: fixed; inset: 0; width: 100%; height: 100%; touch-action: none; }
   .num { font-family: var(--num); }
   .sh { text-shadow: 2px 2px 0 var(--deep); }
   .plate { position: relative; background: linear-gradient(180deg, rgba(18, 46, 74, .94), rgba(6, 20, 36, .95)); border: 2px solid var(--brass); box-shadow: 0 0 0 2px var(--deep), inset 0 0 0 2px rgba(255, 240, 184, .1), 0 6px 0 rgba(0, 0, 0, .35);

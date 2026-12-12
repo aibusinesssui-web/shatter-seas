@@ -126,13 +126,21 @@ const post = new THREE.ShaderMaterial({
 });
 const postScene = new THREE.Scene(), postCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 postScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), post));
+let lastW = 0, lastH = 0;
 function resize() {
-  const w = window.innerWidth, h = window.innerHeight, s = Math.max(1, Math.round(h / 280));
+  const w = window.innerWidth, h = window.innerHeight; lastW = w; lastH = h; const s = Math.max(1, Math.round(h / 280));
   rtW = Math.ceil(w / s); rtH = Math.ceil(h / s);
   renderer.setSize(w, h, false); colorRT.setSize(rtW, rtH); normalRT.setSize(rtW, rtH); post.uniforms.uRes.value.set(rtW, rtH);
   const a = w / h; camera.left = -FH * a / 2; camera.right = FH * a / 2; camera.top = FH / 2; camera.bottom = -FH / 2; camera.updateProjectionMatrix();
 }
-addEventListener('resize', resize); resize();
+/* iOS Safari: after portrait->landscape the page can keep a scroll offset and a stale innerHeight,
+   which leaves the whole view shifted down. Reset scroll and re-measure a few times after rotation. */
+const fixLayout = () => { if (scrollX || scrollY) scrollTo(0, 0); document.documentElement.scrollTop = document.body.scrollTop = 0; resize(); };
+addEventListener('resize', fixLayout);
+addEventListener('orientationchange', () => [60, 250, 600, 1000].forEach(ms => setTimeout(fixLayout, ms)));
+if (window.visualViewport) visualViewport.addEventListener('resize', fixLayout);
+addEventListener('scroll', () => { if (scrollX || scrollY) scrollTo(0, 0); }, { passive: true });
+resize();
 
 // ------------------------------------------------------------------ light, materials, the sea
 const grad = new THREE.DataTexture(new Uint8Array([95, 175, 255]), 3, 1, THREE.RedFormat);
@@ -1698,6 +1706,7 @@ canvas.addEventListener('webglcontextrestored', () => { ctxLost = false; $('gpu-
 $('gpu-reload').onclick = () => location.reload();
 renderer.setAnimationLoop(() => { try { frame(); frameErrs = 0; } catch (e) { console.error(e); if (++frameErrs > 30) { $('gpu-lost').hidden = false; } } });
 function frame() {
+  if (innerWidth !== lastW || innerHeight !== lastH) fixLayout(); /* catch rotations whose resize event was missed or stale */
   if (ctxLost) return;
   timer.update();
   const dt = clamp(timer.getDelta(), 0, 0.1);

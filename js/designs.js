@@ -40,7 +40,7 @@ export const TYPES = {
     aft: { at: -14, deck: 12, top: 13 }, fore: null,
     guns: [13, 21, 29], jib: true,
     masts: [{ x: 24, top: 46, sails: [[14, 28, 7, 6], [30, 41, 5.5, 4.5]], flag: true, nest: 42 }],
-    stats: { speed: 11, turn: 1.3, reload: 1.65, power: 1.05, regen: 0, range: 21, armor: 0.9 }
+    stats: { speed: 11, turn: 1.3, reload: 1.65, power: 1.05, regen: 0, range: 23, armor: 0.95 }
   },
   galleon: {
     name: 'ガレオン', tag: '重装型', desc: '巨大で頑丈、大砲7門。遅くて曲がりにくい。',
