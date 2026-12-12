@@ -1,9 +1,15 @@
-// audio.js: every sound is synthesised with WebAudio (no files).
-// Effects go through a compressor for punch; the battle music is an original 16-bar tune in D minor, 6/8,
-// played by a small look-ahead sequencer (bass, lead, chord stabs, drums).
+// audio.js: effects are synthesised with WebAudio. The battle music is a recorded track (generated with ACE Music,
+// https://acemusic.ai) played as a crossfaded loop; until it has loaded, or if it cannot load, an original 16-bar tune
+// in D minor, 6/8 is played by a small look-ahead sequencer (bass, lead, chord stabs, drums).
+// The threat layers (drone, rumble, pad, war drums) play on top of either.
 let AC = null, master = null, sfxBus = null, musicBus = null, noiseBuf = null, mlp = null, moodNodes = null;
 const mood = { storm: 0, kraken: 0, whirl: 0, navy: 0 };
 let musicOn = true, started = false;
+let seqBus = null, trackSync = false;                                  // the synthesised tune; faded out once the recorded track plays
+let trackG = null, trackLP = null, trackBuf = null, trackOn = false, trackNext = 0, trackTimer = null;
+// loop region and tempo measured from the file (tools/bgm_beats.py): the loop is whole bars and the crossfade is one bar,
+// so the beat carries across the seam; the threat drums lock to the same beat
+const TRACK = { url: 'audio/bgm-battle.m4a', vol: 0.19, bpm: 129.95, beats: 4, loopStart: 0.5, loopEnd: 76.2229, xf: 1.8469 };   // 41 bars; the file is cut 0.5 s before the loop
 const MUSIC_VOL = 0.13;   // battle music sits well under the effects
 const PITCH = 0.7;        // every effect is pitched down by this factor (about six semitones)
 const TRANSPOSE = -5;     // the music is played five semitones lower than written
@@ -20,6 +26,10 @@ export function unlockAudio() {
       musicBus = AC.createGain(); musicBus.gain.value = MUSIC_VOL;
       mlp = AC.createBiquadFilter(); mlp.type = 'lowpass'; mlp.frequency.value = 3200; mlp.Q.value = 0.5;
       musicBus.connect(mlp); mlp.connect(master);
+      seqBus = AC.createGain(); seqBus.gain.value = 1; seqBus.connect(musicBus);
+      // the recorded track skips the synth low-pass (it would dull it) and has its own, closed only under a threat
+      trackG = AC.createGain(); trackG.gain.value = 0; trackLP = AC.createBiquadFilter(); trackLP.type = 'lowpass'; trackLP.frequency.value = 18000; trackLP.Q.value = 0.5;
+      trackG.connect(trackLP); trackLP.connect(master);
       const n = AC.sampleRate * 2; noiseBuf = AC.createBuffer(1, n, AC.sampleRate);
       const d = noiseBuf.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
       buildMood();
@@ -64,6 +74,7 @@ export function setMood(m) {
   moodNodes.lfoG.gain.setTargetAtTime(0.7 * mood.kraken + 0.35 * mood.storm, t, k);           // the drone pulses like a heartbeat under the kraken
   moodNodes.lfo.frequency.setTargetAtTime(mood.kraken > 0.3 ? 1.1 : 0.18, t, k);
   if (mlp) mlp.frequency.setTargetAtTime(3200 - 2300 * threat, t, k);                       // the tune goes darker and muffled
+  if (trackG) { trackG.gain.setTargetAtTime(on * (trackOn ? TRACK.vol : 0) * (1 - 0.35 * threat), t, k); trackLP.frequency.setTargetAtTime(18000 - 16500 * threat, t, k); }
 }
 
 function env(g, t, a, peak, dur) { g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); }
@@ -178,7 +189,7 @@ const MEL = [
 ];
 const ROOT = [38, 38, 36, 36, 34, 36, 38, 33, 38, 38, 41, 36, 34, 43, 33, 38];
 const CHORD = { 38: [62, 65, 69], 36: [60, 64, 67], 34: [58, 62, 65], 33: [57, 61, 64], 41: [60, 65, 69], 43: [58, 62, 67] };
-const EIGHTH = 0.19;
+let EIGHTH = 0.19, SPB = 6, SPBEAT = 3;   // eighth length, eighths per bar and per beat (6/8 for the synth tune; set from the track when it plays)
 const mtof = (m) => 440 * Math.pow(2, (m - 69) / 12);
 let step = 0, nextT = 0, timerId = null;
 
@@ -188,33 +199,35 @@ function voice(t, m, dur, type, vol, det) {
   f.type = 'lowpass'; f.frequency.value = type === 'square' ? 2200 : 1800;
   const a = Math.min(0.015, dur * 0.25), r = Math.min(0.06, dur * 0.4);
   g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + a); g.gain.setValueAtTime(vol, t + dur - r); g.gain.linearRampToValueAtTime(0, t + dur);
-  o.connect(f); f.connect(g); g.connect(musicBus); o.start(t); o.stop(t + dur + 0.03);
+  o.connect(f); f.connect(g); g.connect(seqBus); o.start(t); o.stop(t + dur + 0.03);
 }
 function schedule() {
   if (!AC || !musicOn) return;
   // after a stall (tab in the background, a long frame) skip what is already late instead of starting notes in the past
   if (nextT < AC.currentTime + 0.02) { const miss = Math.ceil((AC.currentTime + 0.05 - nextT) / EIGHTH); step += miss; nextT += miss * EIGHTH; }
   while (nextT < AC.currentTime + 0.4) {
-    const bar = Math.floor(step / 6) % 16, e = step % 6, t = nextT;
-    const mel = MEL[bar][e];
+    const bar = Math.floor(step / SPB) % 16, e = step % SPB, t = nextT;
+    const mel = trackOn ? null : MEL[bar][e];   // the synth tune rests while the recorded track plays
     if (typeof mel === 'number') { let len = 1; while (e + len < 6 && MEL[bar][e + len] === h) len++; voice(t, mel, EIGHTH * len * 0.95, 'square', 0.07, 4); voice(t, mel + 12, EIGHTH * len * 0.6, 'triangle', 0.025); }
     const root = ROOT[bar];
+    if (!trackOn) {
     if (e === 0 || e === 3) voice(t, root, EIGHTH * 1.6, 'triangle', 0.22);
     if (e === 2 || e === 5) voice(t, root + 7, EIGHTH * 0.8, 'triangle', 0.14);
     if (e === 1 || e === 2 || e === 4 || e === 5) for (const n of CHORD[root]) voice(t, n, EIGHTH * 0.4, 'square', 0.018);
     // drums
-    if (e === 0) tone(t, 0.2, 'sine', 140, 45, 0.5, musicBus, 0.008);
-    if (e === 3) noise(t, 0.16, 'bandpass', 2200, 1200, 0.16, 0.9, musicBus, 0.01);
-    if (bar % 4 === 3 && e === 5) noise(t, 0.14, 'bandpass', 1800, 900, 0.13, 0.9, musicBus, 0.01);
+    if (e === 0) tone(t, 0.2, 'sine', 140, 45, 0.5, seqBus, 0.008);
+    if (e === 3) noise(t, 0.16, 'bandpass', 2200, 1200, 0.16, 0.9, seqBus, 0.01);
+    if (bar % 4 === 3 && e === 5) noise(t, 0.14, 'bandpass', 1800, 900, 0.13, 0.9, seqBus, 0.01);
+    }
     // threat drums: storm = timpani on every beat with a roll into the bar; kraken = a slow double heartbeat; navy = a marching snare
     if (mood.storm > 0.3) {                    // storm: big timpani on every beat, a roll into each bar, and thunder hits on the downbeat
-      if (e === 0 || e === 3) tone(t, 0.6, 'sine', 120, 50, 1.1 * mood.storm, musicBus, 0.01);
-      if (e === 5) for (let r = 0; r < 4; r++) tone(t + r * 0.045, 0.3, 'sine', 130, 70, 0.55 * mood.storm, musicBus, 0.01);
+      if (e % SPBEAT === 0) tone(t, 0.6, 'sine', 120, 50, 1.1 * mood.storm, musicBus, 0.01);
+      if (e === SPB - 1) for (let r = 0; r < 4; r++) tone(t + r * 0.045, 0.3, 'sine', 130, 70, 0.55 * mood.storm, musicBus, 0.01);
       if (e === 0 && bar % 2 === 0) noise(t, 0.9, 'lowpass', 500, 60, 0.5 * mood.storm, 0.6, musicBus, 0.02);
     }
-    if (mood.kraken > 0.3 && e % 3 === 0) { tone(t, 0.4, 'sine', 80, 36, 1.4 * mood.kraken, musicBus, 0.01); tone(t + 0.17, 0.35, 'sine', 70, 33, 1.0 * mood.kraken, musicBus, 0.01); }
-    if (mood.whirl > 0.3 && e === 0) tone(t, EIGHTH * 6, 'triangle', 220, 110, 0.25 * mood.whirl, musicBus, 0.3);
-    if (mood.navy > 0.3) { noise(t, 0.1, 'bandpass', 1500, 1100, (e % 3 === 0 ? 0.3 : 0.15) * mood.navy, 1.2, musicBus, 0.012); if (e === 0 || e === 3) tone(t, 0.3, 'sine', 100, 45, 0.9 * mood.navy, musicBus, 0.01); }
+    if (mood.kraken > 0.3 && e % SPBEAT === 0) { tone(t, 0.4, 'sine', 80, 36, 1.4 * mood.kraken, musicBus, 0.01); tone(t + 0.17, 0.35, 'sine', 70, 33, 1.0 * mood.kraken, musicBus, 0.01); }
+    if (mood.whirl > 0.3 && e === 0) tone(t, EIGHTH * SPB, 'triangle', 220, 110, 0.25 * mood.whirl, musicBus, 0.3);
+    if (mood.navy > 0.3) { noise(t, 0.1, 'bandpass', 1500, 1100, (e % SPBEAT === 0 ? 0.3 : 0.15) * mood.navy, 1.2, musicBus, 0.012); if (e % SPBEAT === 0) tone(t, 0.3, 'sine', 100, 45, 0.9 * mood.navy, musicBus, 0.01); }
     step++; nextT += EIGHTH;
   }
 }
@@ -222,6 +235,34 @@ export function startMusic() {
   if (!AC || started) return; started = true;
   nextT = AC.currentTime + 0.1; step = 0;
   timerId = setInterval(schedule, 50);
+  loadTrack();
+}
+// ------------------------------------------------------------------ recorded track: fetched once, then looped with a crossfade
+async function loadTrack() {
+  try {
+    const r = await fetch(TRACK.url); if (!r.ok) throw new Error('bgm ' + r.status);
+    const data = await r.arrayBuffer();
+    trackBuf = await new Promise((res, rej) => { const p = AC.decodeAudioData(data, res, rej); if (p && p.catch) p.catch(rej); });   // callback form for older Safari
+    if (!TRACK.loopEnd || TRACK.loopEnd > trackBuf.duration) TRACK.loopEnd = trackBuf.duration;
+    trackOn = true; trackNext = AC.currentTime + 0.3; trackSync = true;
+    seqBus.gain.setTargetAtTime(0, AC.currentTime, 0.4);           // the synth tune bows out
+    setMood({});                                                     // brings the track's gain up (respecting the music switch)
+    pumpTrack(); trackTimer = setInterval(pumpTrack, 500);
+  } catch (e) { trackOn = false; }                                   // keep the synthesised tune
+}
+// Starts each pass of the loop a little before it is due. Each pass fades in over TRACK.xf seconds while the one
+// before fades out, so the seam is a short crossfade instead of a click.
+function pumpTrack() {
+  if (!trackBuf || !AC) return;
+  const now = AC.currentTime; if (trackNext < now) trackNext = now + 0.05;
+  if (trackNext > now + 1.5) return;
+  const t = trackNext, len = TRACK.loopEnd - TRACK.loopStart, xf = TRACK.xf;
+  if (trackSync) { trackSync = false; EIGHTH = 30 / TRACK.bpm; SPBEAT = 2; SPB = 2 * TRACK.beats; nextT = t; step = 0; }   // the loop starts on a downbeat
+  const src = AC.createBufferSource(), g = AC.createGain(); src.buffer = trackBuf;
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(1, t + xf);
+  g.gain.setValueAtTime(1, t + len - xf); g.gain.linearRampToValueAtTime(0, t + len);
+  src.connect(g); g.connect(trackG); src.start(t, TRACK.loopStart, len); src.stop(t + len + 0.05);
+  trackNext = t + len - xf;
 }
 export function setMusic(on) {
   musicOn = on;
@@ -230,4 +271,14 @@ export function setMusic(on) {
   setMood({});
 }
 export function musicIsOn() { return musicOn; }
+// test hook: what is playing, and the level at a bus (RMS over ~0.1 s)
+let probe = null;
+export function musicState(bus = 'master') {
+  if (!AC) return { ac: null };
+  const node = { master, track: trackG, synth: musicBus }[bus] || master;
+  if (!probe || probe.bus !== bus) { probe = { bus, an: AC.createAnalyser() }; probe.an.fftSize = 4096; node.connect(probe.an); }
+  const d = new Float32Array(probe.an.fftSize); probe.an.getFloatTimeDomainData(d);
+  let e = 0; for (const v of d) e += v * v;
+  return { ac: AC.state, trackOn, loaded: !!trackBuf, dur: trackBuf ? +trackBuf.duration.toFixed(3) : 0, eighth: +EIGHTH.toFixed(4), spb: SPB, rms: +Math.sqrt(e / d.length).toFixed(4) };
+}
 export function stopMusic() { if (timerId) clearInterval(timerId); timerId = null; started = false; }
