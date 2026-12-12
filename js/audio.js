@@ -70,11 +70,11 @@ export function setMood(m) {
   moodNodes.rumG.gain.setTargetAtTime(on * (0.8 * mood.storm + 0.25 * mood.kraken), t, k);
   moodNodes.swirlG.gain.setTargetAtTime(on * 0.16 * mood.whirl, t, k);
   moodNodes.padG.gain.setTargetAtTime(on * (0.05 * mood.storm + 0.06 * mood.kraken + 0.04 * mood.whirl + 0.035 * mood.navy), t, k);
-  musicBus.gain.setTargetAtTime(on * MUSIC_VOL * (1 + 0.5 * threat), t, k);                   // the band plays louder over the threat
+  musicBus.gain.setTargetAtTime(on * duckK * MUSIC_VOL * (1 + 0.5 * threat), t, k);                   // the band plays louder over the threat
   moodNodes.lfoG.gain.setTargetAtTime(0.7 * mood.kraken + 0.35 * mood.storm, t, k);           // the drone pulses like a heartbeat under the kraken
   moodNodes.lfo.frequency.setTargetAtTime(mood.kraken > 0.3 ? 1.1 : 0.18, t, k);
   if (mlp) mlp.frequency.setTargetAtTime(3200 - 2300 * threat, t, k);                       // the tune goes darker and muffled
-  if (trackG) { trackG.gain.setTargetAtTime(on * (trackOn ? TRACK.vol : 0) * (1 - 0.35 * threat), t, k); trackLP.frequency.setTargetAtTime(18000 - 16500 * threat, t, k); }
+  if (trackG) { trackG.gain.setTargetAtTime(on * duckK * (trackOn ? TRACK.vol : 0) * (1 - 0.35 * threat), t, k); trackLP.frequency.setTargetAtTime(18000 - 16500 * threat, t, k); }
 }
 
 // ------------------------------------------------------------------ effect chain: reverb, distance, stereo, variation
@@ -114,6 +114,47 @@ function fxVoice(v, pan = 0, o = {}) {
   return inp;
 }
 const vary = (r) => 1 + (Math.random() * 2 - 1) * r;
+// ---- ceremony instruments (end of the match): real pitches, no PITCH factor
+// brass: three detuned saws and a soft octave below, through a filter that blares open on the attack and a late vibrato
+function brass(t, f, dur, vol, out) {
+  const g = AC.createGain(), lp = AC.createBiquadFilter(), vib = AC.createOscillator(), vg = AC.createGain();
+  lp.type = 'lowpass'; lp.Q.value = 1.2;
+  lp.frequency.setValueAtTime(350, t); lp.frequency.linearRampToValueAtTime(Math.min(6000, f * 7), t + 0.06); lp.frequency.exponentialRampToValueAtTime(Math.min(3600, f * 4), t + 0.3);
+  g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.03); g.gain.setValueAtTime(vol * 0.8, t + Math.max(0.05, dur - 0.12)); g.gain.linearRampToValueAtTime(0, t + dur);
+  vib.frequency.value = 5.2; vg.gain.setValueAtTime(0, t); vg.gain.linearRampToValueAtTime(dur > 0.5 ? f * 0.006 : 0, t + Math.min(dur, 0.6));
+  vib.connect(vg); lp.connect(g); g.connect(out);
+  for (const [m, det, type, k] of [[1, -7, 'sawtooth', 0.4], [1, 0, 'sawtooth', 0.4], [1, 7, 'sawtooth', 0.4], [0.5, 0, 'square', 0.18]]) {
+    const o = AC.createOscillator(), og = AC.createGain(); o.type = type; o.frequency.value = f * m; o.detune.value = det; og.gain.value = k;
+    vg.connect(o.frequency); o.connect(og); og.connect(lp); o.start(t); o.stop(t + dur + 0.05);
+  }
+  vib.start(t); vib.stop(t + dur + 0.05);
+}
+function timpani(t, f, vol, out) {
+  const o = AC.createOscillator(), g = AC.createGain(); o.type = 'sine';
+  o.frequency.setValueAtTime(f * 1.04, t); o.frequency.exponentialRampToValueAtTime(f, t + 0.08);
+  g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.005); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.3);
+  o.connect(g); g.connect(out); o.start(t); o.stop(t + 1.4);
+  const s = AC.createBufferSource(), lp = AC.createBiquadFilter(), ng = AC.createGain(); s.buffer = noiseBuf; lp.type = 'lowpass'; lp.frequency.value = 400;
+  env(ng, t, 0.002, vol * 0.5, 0.12); s.connect(lp); lp.connect(ng); ng.connect(out); s.start(t, Math.random(), 0.2);
+}
+function cymbal(t, vol, out, dur = 2.4) {
+  for (const [type, f0, f1, k] of [['highpass', 5200, 3800, 1], ['bandpass', 8500, 7000, 0.5]]) {
+    const s = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain(); s.buffer = noiseBuf; f.type = type; f.Q.value = 0.7;
+    f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(f1, t + dur);
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol * k, t + 0.004); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    s.connect(f); f.connect(g); g.connect(out); s.start(t, Math.random() * 0.5, dur + 0.05);
+  }
+}
+function bell(t, f, vol, out) {   // glockenspiel: a few inharmonic partials that ring off
+  for (const [m, k, d] of [[1, 1, 1.2], [2.76, 0.35, 0.5], [5.4, 0.15, 0.25]]) {
+    const o = AC.createOscillator(), g = AC.createGain(); o.type = 'sine'; o.frequency.value = f * m;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol * k, t + 0.003); g.gain.exponentialRampToValueAtTime(0.0001, t + d);
+    o.connect(g); g.connect(out); o.start(t); o.stop(t + d + 0.05);
+  }
+}
+// the music steps back while the ceremony plays
+let duckK = 1, duckTimer = null;
+export function duckMusic(sec) { duckK = 0.3; setMood({}); clearTimeout(duckTimer); duckTimer = setTimeout(() => { duckK = 1; setMood({}); }, sec * 1000); }
 // the same sound started again within `ms` is dropped (a 15-ball grape volley is one roar, not fifteen)
 function gate(k, ms) { const n = performance.now(); if (lastAt[k] && n - lastAt[k] < ms) return false; lastAt[k] = n; return true; }
 
@@ -230,10 +271,40 @@ export const sfx = {
   thunder() { if (!ok()) return; const t = AC.currentTime; noise(t, 0.15, 'highpass', 2000, 1500, 0.4); noise(t + 0.05, 2.6, 'lowpass', 500, 40, 0.8, 0.5); },
   whirl() { if (!ok()) return; const t = AC.currentTime; noise(t, 2.0, 'bandpass', 200, 900, 0.3, 2); },
   clash() { if (!ok()) return; const t = AC.currentTime; const f = 1400 + Math.random() * 800; tone(t, 0.12, 'square', f, f * 0.98, 0.05); tone(t, 0.12, 'square', f * 1.33, f * 1.3, 0.04); noise(t, 0.05, 'highpass', 6000, 4000, 0.12); },
+  // ---- end of the match
+  // "終戦": a three-gun salute left, right, centre, a timpani strike and a cymbal crash
+  ceasefire() {
+    if (!ok()) return; const t = AC.currentTime, out = fxVoice(1, 0, { rev: 0.5, life: 4, gain: 0.75 });
+    sfx.cannon(0.65, -0.6); setTimeout(() => sfx.cannon(0.65, 0.6), 140); setTimeout(() => sfx.cannon(0.75, 0), 300);
+    timpani(t + 0.3, 73.42, 0.9, out); cymbal(t + 0.3, 0.22, out, 2.6);
+    duckMusic(6.5);
+  },
+  // the fanfare: a triplet call and an answer in D major over a timpani roll, landing on a full brass chord with a crash
   fanfare() {
-    if (!ok()) return; const t = AC.currentTime;
-    [[0, 294], [0.16, 370], [0.32, 440], [0.48, 587], [0.9, 587]].forEach(([d, f], i) => { tone(t + d, i === 4 ? 1.2 : 0.22, 'square', f, f, 0.07); tone(t + d, i === 4 ? 1.2 : 0.22, 'sawtooth', f / 2, f / 2, 0.05); });
-    noise(t + 0.9, 1.0, 'highpass', 5000, 9000, 0.05);
+    if (!ok()) return; const t = AC.currentTime, out = fxVoice(1, 0, { rev: 0.45, life: 5, gain: 0.7 });
+    const N = { A3: 220, D4: 293.66, Fs4: 369.99, A4: 440, B4: 493.88, D5: 587.33, E5: 659.25, Fs5: 739.99 };
+    [[0, 'A4', 0.1], [0.11, 'A4', 0.1], [0.22, 'A4', 0.1], [0.34, 'D5', 0.34], [0.7, 'A4', 0.12], [0.84, 'D5', 0.12]].forEach(([d, n, l]) => brass(t + d, N[n], l, 0.075, out));
+    brass(t + 0.98, N.Fs5, 1.5, 0.08, out);                                          // the top note
+    for (const n of ['D4', 'Fs4', 'A4']) brass(t + 0.98, N[n], 1.5, 0.05, out);       // the chord under it
+    brass(t + 0.98, 146.83, 1.5, 0.06, out);                                         // low D
+    for (let i = 0; i < 12; i++) timpani(t + 0.36 + i * 0.05, 73.42, 0.12 + i * 0.04, out);   // roll, growing
+    timpani(t + 0.98, 73.42, 0.9, out); timpani(t + 0.98, 110, 0.4, out); cymbal(t + 0.98, 0.25, out, 2.8);
+  },
+  // over the results: how it sounds depends on your place (1st: triumph; podium: proud; the rest: a gentle "well fought")
+  result(place, n) {
+    if (!ok()) return; const t = AC.currentTime + 0.15, out = fxVoice(1, 0, { rev: 0.45, life: 5 });
+    if (place === 0) {
+      [[0, 587.33], [0.1, 739.99], [0.2, 880]].forEach(([d, f]) => brass(t + d, f, 0.12, 0.06, out));
+      brass(t + 0.32, 1174.66, 1.2, 0.055, out); brass(t + 0.32, 587.33, 1.2, 0.05, out); brass(t + 0.32, 880, 1.2, 0.04, out); brass(t + 0.32, 146.83, 1.2, 0.05, out);
+      timpani(t + 0.32, 73.42, 0.7, out); cymbal(t + 0.32, 0.2, out, 2.4);
+      [1760, 2217.46, 2637.02, 3520].forEach((f, i) => bell(t + 0.45 + i * 0.09, f, 0.07, out));   // sparkle
+    } else if (place <= 2 && n > 3) {
+      brass(t, 440, 0.16, 0.055, out); brass(t + 0.18, 587.33, 0.9, 0.055, out); brass(t + 0.18, 369.99, 0.9, 0.04, out); brass(t + 0.18, 146.83, 0.9, 0.045, out);
+      timpani(t + 0.18, 73.42, 0.45, out); bell(t + 0.3, 1760, 0.05, out); bell(t + 0.42, 2217.46, 0.04, out);
+    } else {
+      brass(t, 293.66, 0.4, 0.045, out); brass(t + 0.42, 261.63, 0.4, 0.045, out); brass(t + 0.84, 220, 1.1, 0.05, out); brass(t + 0.84, 146.83, 1.1, 0.04, out);   // D, C, A: a calm falling close
+      timpani(t + 0.84, 55, 0.35, out);
+    }
   },
   pop() { if (!ok()) return; const t = AC.currentTime; tone(t, 0.25, 'sine', 300, 900, 0.06); noise(t + 0.05, 0.5, 'highpass', 4000, 2000, 0.06); },
   sting(kind) {                                 // a low brass chord that swells when a threat arrives

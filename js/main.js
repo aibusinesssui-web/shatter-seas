@@ -1537,7 +1537,7 @@ function endSequence(rk) {
   phase = 'end'; endT = 0; winnerId = rk && rk[0] ? rk[0][0] : null;
   freeze = 0.35; flashT = 0.3; touch.hd = null;
   const e = $('banner'); e.textContent = '終戦'; e.classList.add('on', 'big'); e.style.opacity = 1; bannerT = 2.6;
-  sfx.explode(0.6); setTimeout(() => sfx.fanfare(), 500);
+  sfx.ceasefire(); setTimeout(() => sfx.fanfare(), 700);
   const cf = $('confetti'); cf.textContent = '';
   for (let i = 0; i < 46; i++) { const c = document.createElement('i'); c.style.left = (Math.random() * 100) + '%'; c.style.background = ['#ffd870', '#ff6f63', '#6fa6ff', '#6fdc7c', '#fff0b8', '#ff9a2a'][i % 6]; c.style.animationDelay = (0.4 + Math.random() * 1.6) + 's'; c.style.setProperty('--r', (Math.random() * 720 - 360) + 'deg'); cf.appendChild(c); }
   setTimeout(() => { $('banner').classList.remove('big'); if (phase === 'end') showResults(rk); }, 2900);
@@ -1562,6 +1562,7 @@ function showResults(rk) {
   });
   const mine = me && (rk || []).find((r) => r[0] === me.id), top = rk && rk[0];
   $('end-title').textContent = mine && top && mine[1] === top[1] && (mine[2] || 0) === (top[2] || 0) ? '勝利' : '試合終了';
+  if (mine) { const better = rk.filter((r) => r[1] > mine[1] || (r[1] === mine[1] && (r[2] || 0) < (mine[2] || 0))).length; sfx.result(better, rk.length); }   // a full tie shares the place
   $('b-again').style.display = isHost ? '' : 'none';
   $('end-note').textContent = isHost ? '' : 'ホスト待ち';
   show('p-end');
