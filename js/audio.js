@@ -26,7 +26,7 @@ export function unlockAudio() {
       musicBus = AC.createGain(); musicBus.gain.value = MUSIC_VOL;
       mlp = AC.createBiquadFilter(); mlp.type = 'lowpass'; mlp.frequency.value = 3200; mlp.Q.value = 0.5;
       musicBus.connect(mlp); mlp.connect(master);
-      seqBus = AC.createGain(); seqBus.gain.value = 1; seqBus.connect(musicBus);
+      seqBus = AC.createGain(); seqBus.gain.value = 0; seqBus.connect(musicBus);   // silent until we know the recorded track is not coming
       // the recorded track skips the synth low-pass (it would dull it) and has its own, closed only under a threat
       trackG = AC.createGain(); trackG.gain.value = 0; trackLP = AC.createBiquadFilter(); trackLP.type = 'lowpass'; trackLP.frequency.value = 18000; trackLP.Q.value = 0.5;
       trackG.connect(trackLP); trackLP.connect(master);
@@ -238,17 +238,22 @@ export function startMusic() {
   loadTrack();
 }
 // ------------------------------------------------------------------ recorded track: fetched once, then looped with a crossfade
+// the file is fetched as soon as the page loads, so it is usually ready by the first tap
+const trackData = fetch(TRACK.url).then((r) => { if (!r.ok) throw new Error('bgm ' + r.status); return r.arrayBuffer(); });
+trackData.catch(() => {});
+function synthFallback() { if (!trackOn && seqBus) seqBus.gain.setTargetAtTime(1, AC.currentTime, 0.3); }
 async function loadTrack() {
+  const late = setTimeout(synthFallback, 6000);   // a slow connection: play the synth tune meanwhile; the track takes over when it arrives
   try {
-    const r = await fetch(TRACK.url); if (!r.ok) throw new Error('bgm ' + r.status);
-    const data = await r.arrayBuffer();
+    const data = await trackData;
     trackBuf = await new Promise((res, rej) => { const p = AC.decodeAudioData(data, res, rej); if (p && p.catch) p.catch(rej); });   // callback form for older Safari
     if (!TRACK.loopEnd || TRACK.loopEnd > trackBuf.duration) TRACK.loopEnd = trackBuf.duration;
     trackOn = true; trackNext = AC.currentTime + 0.3; trackSync = true;
     seqBus.gain.setTargetAtTime(0, AC.currentTime, 0.4);           // the synth tune bows out
     setMood({});                                                     // brings the track's gain up (respecting the music switch)
     pumpTrack(); trackTimer = setInterval(pumpTrack, 500);
-  } catch (e) { trackOn = false; }                                   // keep the synthesised tune
+  } catch (e) { trackOn = false; synthFallback(); }                  // no track: the synthesised tune plays
+  clearTimeout(late);
 }
 // Starts each pass of the loop a little before it is due. Each pass fades in over TRACK.xf seconds while the one
 // before fades out, so the seam is a short crossfade instead of a click.
