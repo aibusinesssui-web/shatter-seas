@@ -93,15 +93,26 @@ export function buildShip(key) {
   };
   const deckAt = (lx) => T.aft && lx < T.aft.at ? T.aft.deck : T.fore && lx > T.fore.at ? T.fore.deck : T.deck;
   const topAt = (lx) => T.aft && lx < T.aft.at ? T.aft.top : T.fore && lx > T.fore.at ? T.fore.top : T.top;
+  const minYAt = (lx) => lx > T.bowRise ? (lx - T.bowRise) * 0.55 : 0;
+  // inHull: inside the hull's outer envelope. Used to close seams: a cell whose neighbour lies outside becomes planking,
+  // so the narrow transom, the bow taper and the steps up to the castles never leave a slit into the hollow hull
+  const inHull = (x, y, z) => {
+    if (x < 0 || x >= L) return false;
+    const lx = x - (L - 1) / 2; if (y < minYAt(lx) || y > topAt(lx)) return false;
+    const hw = hullHalf(x, y); return hw >= 0 && Math.abs(z - CZ) <= hw;
+  };
   for (let x = 0; x < L; x++) {
-    const lx = x - (L - 1) / 2, top = topAt(lx), deckY = deckAt(lx), minY = lx > T.bowRise ? (lx - T.bowRise) * 0.55 : 0;
+    const lx = x - (L - 1) / 2, top = topAt(lx), deckY = deckAt(lx), minY = minYAt(lx);
     for (let y = 0; y <= top; y++) {
       if (y < minY) continue;
       const hw = hullHalf(x, y); if (hw < 0) continue;
       for (let z = 0; z < W; z++) {
         const az = Math.abs(z - CZ); if (az > hw) continue;
         const transom = lx < -(L / 2 - 1.4);
-        const shell = az > hw - 1.6 || y <= minY + 1.2 || transom;
+        const seam = !inHull(x - 1, y, z) || !inHull(x + 1, y, z) || !inHull(x, y - 1, z) || !inHull(x, y, z - 1) || !inHull(x, y, z + 1);
+        // bulkhead: below a castle deck, facing the lower open waist next door
+        const bulk = y < deckY && [x - 1, x + 1].some((nx) => { const nl = nx - (L - 1) / 2; return nx >= 0 && nx < L && y > deckAt(nl) && y <= topAt(nl); });
+        const shell = az > hw - 1.6 || y <= minY + 1.2 || transom || seam || bulk;
         let id = 0;
         if (shell) {
           if (y === top) id = 6;
@@ -110,7 +121,7 @@ export function buildShip(key) {
           else if (y === WL + 4) id = 7;
           else id = y % 2 ? 3 : 2;
           if (transom && y >= deckY - 3 && y <= deckY - 1 && az < 4 && Math.round(z) % 2 === 0) id = 14;
-          if (T.ghost && y > WL && y < top && hash3(x, y, z) < 0.05) id = 0;   // rotten holes
+          if (T.ghost && y > WL && y < top && az > hw - 0.8 && !seam && !bulk && hash3(x, y, z) < 0.05) id = 0;   // rotten holes, outer plank only (no view into the hull)
         } else if (y === deckY) id = x % 3 === 0 ? 5 : 4;
         if (id) g.set(x, y, z, id);
       }

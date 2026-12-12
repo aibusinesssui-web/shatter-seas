@@ -858,7 +858,7 @@ function updateBoard(s, dt) {
     }
     s.boardCd[o.id] = matchT + 12; s.board = null; s.lastTaps = { with: o.id, taps: mine, t: matchT, win };
     { const bt = battles.get([s.id, o.id].sort().join('|')); if (bt && !bt.done) { bt.done = true; bt.endT = 0; bt.winner = win ? s.id : o.id; } }
-    if (s === me) { lastBoard = { win, t: 1.6 }; banner(win ? '乗り込み成功！' : '撃退された…'); }
+    if (s === me) { lastBoard = { win, t: 0.9 }; banner(win ? '乗り込み成功！' : '撃退された…', 1.2); /* short: the fight goes on around you */ }
     if (win) {
       s.repairQ += Math.round(170 * s.size); const bk = ['fire', 'power', 'wind'][(Math.random() * 3) | 0]; s.buffs[bk] = 18; s.buffs[bk === 'power' ? 'fire' : 'power'] = 18;
       s.ammo = { t: AMMO_KEYS[(Math.random() * AMMO_KEYS.length) | 0], n: 2 };
@@ -1355,7 +1355,7 @@ function drawMinimap(dt) {
   }
 }
 function toast(t, col) { const e = $('toast'); e.textContent = t; e.style.color = col || '#ffd870'; e.style.opacity = 1; toastT = 1.6; }
-function banner(t) { const e = $('banner'); e.textContent = t; e.classList.add('on'); e.style.opacity = 1; bannerT = 2.4; }
+function banner(t, dur = 2.4) { const e = $('banner'); e.textContent = t; e.classList.add('on'); e.style.opacity = 1; bannerT = dur; }
 function popText(p, t, col) {
   tmpV.copy(p).project(camera); if (Math.abs(tmpV.x) > 1.1 || Math.abs(tmpV.y) > 1.1) return;
   const e = document.createElement('div'); e.className = 'pop'; e.textContent = t; e.style.color = col;
