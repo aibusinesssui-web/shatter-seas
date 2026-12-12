@@ -331,6 +331,8 @@ function spawnPlanks(p, n, push, src) {
 let flashT = 0, shake = 0, freeze = 0;
 const camT = new THREE.Vector3();
 const hearVol = (p) => clamp(1 - Math.hypot(p.x - camT.x, p.z - camT.z) / 70, 0.12, 1);
+const panV = new THREE.Vector3();
+const hearPan = (p) => clamp(panV.set(p.x, p.y || 0, p.z).project(camera).x, -1, 1) * 0.6;   // left/right on screen -> left/right speaker
 
 // ------------------------------------------------------------------ ships
 const shipColorCache = new Map();
@@ -447,7 +449,7 @@ function detach(s, dirLocal) {
   const mesh = new THREE.Mesh(m.geo, voxMat); mesh.castShadow = true; pivot.add(mesh); scene.add(holder);
   const axis = new THREE.Vector3(dirLocal.z, 0, -dirLocal.x); if (axis.lengthSq() < 1e-4) axis.set(1, 0, 0); axis.normalize();
   fallers.push({ holder, pivot, axis, ang: 0, av: 0.3, vy: 0, t: 0, n, splashed: false, ship: s, tall: (H - minY) * V });
-  if (n > 40) sfx.mast(hearVol(s));
+  if (n > 40) sfx.mast(hearVol(s), hearPan(s));
   return n;
 }
 const fallers = [];
@@ -473,7 +475,7 @@ function applyHit(s, h) {
   if (h.k === 5) { popText(p, '大浸水！', '#5ab8ff'); splash(new THREE.Vector3(p.x, 0, p.z), 26, true); ring(new THREE.Vector3(p.x, 0, p.z), 18, 4, 0.8, 0.4); }
   if (h.k === 4) sparksAt(p, 6, dirW);
   if (h.k === 3) { popText(p, '炎上！', '#ff5a3a'); fireAt(p, 26, { burst: 2.2, big: 1.8, long: 1.8, spread: 1.6 }); }
-  if (h.k === 1) { fireAt(p, 30, { burst: 3, big: 2, long: 1.5, spread: 2 }); smokeAt(p, 12, { dark: true, big: 2, long: 1.6 }); P.fire.add({ p: p.clone(), v: new THREE.Vector3(), t: 0, life: 0.1, s: 3.5, color: FIRE_COLS[0] }); sfx.explode(hearVol(p) * 0.8); }
+  if (h.k === 1) { fireAt(p, 30, { burst: 3, big: 2, long: 1.5, spread: 2 }); smokeAt(p, 12, { dark: true, big: 2, long: 1.6 }); P.fire.add({ p: p.clone(), v: new THREE.Vector3(), t: 0, life: 0.1, s: 3.5, color: FIRE_COLS[0] }); sfx.explode(hearVol(p) * 0.8, hearPan(p)); }
   if (h.k === 2) sparksAt(p, 16, dirW);
   if (h.k === 3) fireAt(p, 20, { burst: 1.5, big: 1.4, long: 1.6 });
   s.flashT = 0.09; s.rollV += (dirL.z > 0 ? 1 : -1) * 0.12;
@@ -481,7 +483,7 @@ function applyHit(s, h) {
   spawnPlanks(new THREE.Vector3(p.x, 0, p.z).addScaledVector(new THREE.Vector3(dirW.x, 0, dirW.z).normalize(), -2.5), Math.max(1, Math.round(wood / 22)), new THREE.Vector3(-dirW.x, 0, -dirW.z).normalize().multiplyScalar(1.2), s);
   const mine = s === me || (me && h.by === me.id);
   if (mine) { freeze = Math.max(freeze, 0.055); shake = Math.max(shake, s === me ? 0.55 : 0.3); }
-  sfx.hit(hearVol(p));
+  sfx.hit(hearVol(p), hearPan(p));
 }
 function pushOp(s, op) { flushRep(s); s.ops.push([++s.opSeq, ...op]); if (s.ops.length > 10) s.ops.shift(); }
 function flushRep(s) { if (s.pendRep > 0) { s.ops.push([++s.opSeq, 'r', s.pendRep]); s.pendRep = 0; if (s.ops.length > 10) s.ops.shift(); } }
@@ -596,7 +598,7 @@ function muzzle(b) {
   smokeAt(p.clone().addScaledVector(d, 0.4), b.kind ? 8 : 4, { dir: d, big: b.kind ? 1.5 : 1 });
   if (b.kind) sparksAt(p, 8, d.clone().negate());
   ring(new THREE.Vector3(p.x, 0, p.z).addScaledVector(d, 0.8), 8, 2.2, 0.5, 0.18);
-  sfx.cannon(hearVol(p) * (b.ship === me ? 1 : 0.8));
+  sfx.cannon(hearVol(p) * (b.ship === me ? 1 : 0.8), hearPan(p));
   if (b.ship === me) shake = Math.max(shake, 0.18);
 }
 
@@ -1021,7 +1023,7 @@ function die(s) {
   sparksAt(p, 30); splash(p, 30, true);
   for (let k = 0; k < 40; k++) P.debris.add({ p: p.clone().add(new THREE.Vector3(rnd(-3, 3), rnd(0, 2), rnd(-1, 1))), v: new THREE.Vector3(rnd(-6, 6), rnd(5, 12), rnd(-6, 6)), t: 0, rs: new THREE.Vector3(rnd(-9, 9), rnd(-9, 9), rnd(-9, 9)), r: new THREE.Euler(), color: s.colorOf([2, 3, 4, 9, 16][k % 5]) });
   spawnPlanks(p, Math.round(10 * s.size), null, null);
-  sfx.explode(hearVol(p)); setTimeout(() => sfx.sink(hearVol(p)), 250);
+  sfx.explode(hearVol(p), hearPan(p)); setTimeout(() => sfx.sink(hearVol(p), hearPan(p)), 250);
   if (s === me || s.lastHitBy === (me && me.id)) { freeze = 0.22; shake = 1; flashT = 0.15; }
   const killer = s.lastHitBy && time - s.lastHitT < 25 ? s.lastHitBy : null;
   if (killer && byId(killer)) { const kn = byId(killer).name; feed(kn + ' が ' + s.name + ' を撃沈！'); }
@@ -1208,7 +1210,7 @@ function updateBalls(dt) {
         }
         if (b.dead) break;
         for (const c of world.isles) if (b.p.y < (c.rock ? 2.4 : 2.0) && Math.hypot(b.p.x - c.x, b.p.z - c.z) < c.r - 0.3) { b.dead = true; smokeAt(b.p, 3); sparksAt(b.p, 5); break; }
-        if (!b.dead && b.p.y < 0) { b.dead = true; splash(b.p, 9); sfx.splash(hearVol(b.p)); }
+        if (!b.dead && b.p.y < 0) { b.dead = true; splash(b.p, 9); sfx.splash(hearVol(b.p), hearPan(b.p)); }
       }
       b.life -= dt; if (b.life < 0) b.dead = true;
     }
@@ -1223,7 +1225,7 @@ function updateFallers(dt) {
     if (!f.splashed && (f.ang > 1.3 || f.t > 2)) {
       f.splashed = true; const p = new THREE.Vector3(); f.pivot.getWorldPosition(p);
       const tip = new THREE.Vector3(0, Math.min(6, f.tall * 0.6), 0).applyQuaternion(f.pivot.getWorldQuaternion(new THREE.Quaternion())).add(p);
-      splash(tip, 22, f.n > 80); shake = Math.max(shake, 0.4 * hearVol(tip)); sfx.splash(hearVol(tip));
+      splash(tip, 22, f.n > 80); shake = Math.max(shake, 0.4 * hearVol(tip)); sfx.splash(hearVol(tip), hearPan(tip));
       spawnPlanks(tip, Math.max(2, Math.round(f.n / 14)), null, f.ship);
     }
     if (f.t > 4.5) { scene.remove(f.holder); f.pivot.children[0].geometry.dispose(); fallers.splice(i, 1); }

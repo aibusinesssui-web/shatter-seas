@@ -32,7 +32,7 @@ export function unlockAudio() {
       trackG.connect(trackLP); trackLP.connect(master);
       const n = AC.sampleRate * 2; noiseBuf = AC.createBuffer(1, n, AC.sampleRate);
       const d = noiseBuf.getChannelData(0); for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
-      buildMood();
+      buildMood(); buildFx();
     } catch (e) { AC = null; }
   }
   if (AC && AC.state === 'suspended') AC.resume().catch(() => {});
@@ -77,47 +77,107 @@ export function setMood(m) {
   if (trackG) { trackG.gain.setTargetAtTime(on * (trackOn ? TRACK.vol : 0) * (1 - 0.35 * threat), t, k); trackLP.frequency.setTargetAtTime(18000 - 16500 * threat, t, k); }
 }
 
+// ------------------------------------------------------------------ effect chain: reverb, distance, stereo, variation
+// Every battle sound goes through its own small chain (fxVoice): far sounds lose their top end and get more of the
+// shared reverb (a synthetic open-sea / wooden-hull impulse), sounds sit left or right with where they happen on
+// screen, and each one is pitched a little differently so a volley does not sound like one sample repeated.
+let revIn = null, driveCurve = null, PV = 1;
+const lastAt = {};
+function buildFx() {
+  const sr = AC.sampleRate, len = (sr * 1.9) | 0, ir = AC.createBuffer(2, len, sr);
+  for (let ch = 0; ch < 2; ch++) {
+    const d = ir.getChannelData(ch); let y = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / sr, a = 0.9 * Math.exp(-t * 3.2) + 0.04;          // the tail darkens as it decays
+      y += a * ((Math.random() * 2 - 1) - y);
+      d[i] = t < 0.01 ? 0 : y * Math.pow(1 - i / len, 2.6);
+    }
+    for (const [ms, g] of [[19, 0.5], [31, 0.35], [47, 0.28], [71, 0.2]]) d[(((ms + ch * 4) / 1000) * sr) | 0] += g * (ch ? 0.8 : 1);   // early reflections (hulls, swell)
+  }
+  const conv = AC.createConvolver(); conv.buffer = ir;
+  revIn = AC.createGain(); const wet = AC.createGain(); wet.gain.value = 0.5;
+  revIn.connect(conv); conv.connect(wet); wet.connect(master);
+  driveCurve = new Float32Array(1024); const k = 1.8;
+  for (let i = 0; i < 1024; i++) { const x = i / 511.5 - 1; driveCurve[i] = Math.tanh(k * x) / Math.tanh(k); }
+}
+function fxVoice(v, pan = 0, o = {}) {
+  const inp = AC.createGain(), lp = AC.createBiquadFilter(), nodes = [inp, lp]; inp.gain.value = o.gain || 1;
+  lp.type = 'lowpass'; lp.frequency.value = 900 + 17000 * v * v; lp.Q.value = 0.4;   // distance takes the top end off
+  let head = inp;
+  if (o.drive) { const pre = AC.createGain(), ws = AC.createWaveShaper(); pre.gain.value = 0.55; ws.curve = driveCurve; ws.oversample = '2x'; inp.connect(pre); pre.connect(ws); head = ws; nodes.push(pre, ws); }   // grit for the big bangs
+  head.connect(lp);
+  let dry = lp;
+  if (AC.createStereoPanner) { const pn = AC.createStereoPanner(); pn.pan.value = Math.max(-1, Math.min(1, pan)); lp.connect(pn); dry = pn; nodes.push(pn); }
+  dry.connect(sfxBus);
+  const send = AC.createGain(); send.gain.value = (o.rev ?? 0.25) * (0.6 + 1.4 * (1 - v)); lp.connect(send); send.connect(revIn); nodes.push(send);
+  setTimeout(() => nodes.forEach((n) => n.disconnect()), (o.life || 3) * 1000);
+  return inp;
+}
+const vary = (r) => 1 + (Math.random() * 2 - 1) * r;
+// the same sound started again within `ms` is dropped (a 15-ball grape volley is one roar, not fifteen)
+function gate(k, ms) { const n = performance.now(); if (lastAt[k] && n - lastAt[k] < ms) return false; lastAt[k] = n; return true; }
+
 function env(g, t, a, peak, dur) { g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(peak, t + a); g.gain.exponentialRampToValueAtTime(0.0001, t + dur); }
 function noise(t, dur, type, f0, f1, vol, q, bus, atk) {
   const s = AC.createBufferSource(), f = AC.createBiquadFilter(), g = AC.createGain();
   s.buffer = noiseBuf; f.type = type; f.Q.value = q || 0.8;
-  f0 *= PITCH; f1 *= PITCH;
+  f0 *= PITCH * PV; f1 *= PITCH * PV;
   f.frequency.setValueAtTime(f0, t); f.frequency.exponentialRampToValueAtTime(Math.max(30, f1), t + dur);
   env(g, t, atk || 0.004, vol, dur); s.connect(f); f.connect(g); g.connect(bus || sfxBus);
   s.start(t, Math.random(), dur + 0.05);
 }
 function tone(t, dur, type, f0, f1, vol, bus, a) {
   const o = AC.createOscillator(), g = AC.createGain();
-  f0 *= PITCH; f1 *= PITCH;
+  f0 *= PITCH * PV; f1 *= PITCH * PV;
   o.type = type; o.frequency.setValueAtTime(f0, t); if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
   env(g, t, a || 0.004, vol, dur); o.connect(g); g.connect(bus || sfxBus); o.start(t); o.stop(t + dur + 0.05);
 }
 
 // v: 0..1 loudness (callers scale by distance to the camera)
 export const sfx = {
-  cannon(v = 1) {
-    if (!ok() || v < 0.03) return; const t = AC.currentTime + Math.random() * 0.01;
-    tone(t, 0.45, 'sine', 120, 32, 0.9 * v);                 // body thump
-    noise(t, 0.5, 'lowpass', 2200, 120, 0.7 * v, 0.7);       // blast
-    noise(t, 0.05, 'highpass', 3000, 2000, 0.35 * v);        // crack of the charge
-    noise(t + 0.08, 1.1, 'lowpass', 500, 80, 0.18 * v);      // rolling tail
+  cannon(v = 1, pan = 0) {
+    if (!ok() || v < 0.03 || !gate('cannon', 40)) return; const t = AC.currentTime + Math.random() * 0.01;
+    PV = vary(0.08); const out = fxVoice(v, pan, { rev: 0.3, drive: true, life: 2.6, gain: 1.25 });
+    noise(t, 0.012, 'highpass', 6000, 5000, 0.5 * v, 0.7, out, 0.001);     // ignition crack
+    noise(t, 0.09, 'bandpass', 2600, 900, 0.8 * v, 0.9, out, 0.002);       // muzzle blast
+    tone(t, 0.5, 'sine', 125, 34, 1.0 * v, out, 0.003);                    // body thump
+    noise(t, 0.6, 'lowpass', 1800, 140, 0.75 * v, 0.7, out, 0.003);        // the boom
+    if (v > 0.45) tone(t, 0.9, 'sine', 58, 28, 0.7 * v * v, out, 0.006);   // sub you only feel up close
+    noise(t + 0.07, 1.5, 'lowpass', 520, 60, 0.22 * v, 0.6, out, 0.05);    // rolling tail across the water
+    PV = 1;
   },
-  hit(v = 1) {
-    if (!ok() || v < 0.03) return; const t = AC.currentTime;
-    tone(t, 0.18, 'triangle', 160, 55, 0.7 * v);
-    noise(t, 0.22, 'bandpass', 1900, 700, 0.9 * v, 1.4);
-    noise(t + 0.01, 0.09, 'highpass', 5000, 3000, 0.3 * v);
-    for (let i = 0; i < 3; i++) noise(t + 0.04 + i * 0.05 + Math.random() * 0.03, 0.06, 'bandpass', 2600 + Math.random() * 1500, 1500, 0.22 * v, 3);   // splinters
+  hit(v = 1, pan = 0) {
+    if (!ok() || v < 0.03 || !gate('hit', 25)) return; const t = AC.currentTime;
+    PV = vary(0.1); const out = fxVoice(v, pan, { rev: 0.22, life: 2, gain: 1.4 });
+    tone(t, 0.16, 'triangle', 170, 55, 0.75 * v, out);                    // the ball strikes oak
+    noise(t, 0.05, 'highpass', 4500, 3000, 0.45 * v, 0.7, out, 0.001);     // crack
+    noise(t, 0.24, 'bandpass', 1700, 520, 0.95 * v, 1.6, out);             // crunch of planking
+    tone(t + 0.02, 0.22, 'sawtooth', 260, 140, 0.07 * v, out, 0.01);       // timber groan
+    const n = 5 + ((Math.random() * 4) | 0);
+    for (let i = 0; i < n; i++) { const d = 0.03 + Math.random() * 0.28; noise(t + d, 0.03 + Math.random() * 0.05, 'bandpass', 2200 + Math.random() * 3000, 1400, (0.12 + Math.random() * 0.16) * v, 3 + Math.random() * 3, out); }   // splinters
+    noise(t + 0.12, 0.5, 'lowpass', 1400, 200, 0.18 * v, 0.7, out, 0.02);  // debris falling to the deck
+    PV = 1;
   },
-  splash(v = 1) {
-    if (!ok() || v < 0.03) return; const t = AC.currentTime;
-    noise(t, 0.45, 'bandpass', 700, 2600, 0.35 * v, 0.9); noise(t + 0.05, 0.3, 'highpass', 4000, 2500, 0.08 * v);
+  splash(v = 1, pan = 0) {
+    if (!ok() || v < 0.03 || !gate('splash', 30)) return; const t = AC.currentTime;
+    PV = vary(0.15); const out = fxVoice(v, pan, { rev: 0.18, life: 2 });
+    tone(t, 0.07, 'sine', 520, 140, 0.35 * v, out, 0.002);                // the plunge
+    noise(t, 0.08, 'lowpass', 900, 300, 0.4 * v, 0.7, out, 0.002);         // thump of the water
+    noise(t + 0.01, 0.55, 'bandpass', 600, 2400, 0.4 * v, 0.8, out, 0.03); // the column going up
+    noise(t + 0.06, 0.8, 'highpass', 4200, 6500, 0.12 * v, 0.7, out, 0.05); // spray hiss
+    for (let i = 0; i < 6; i++) { const d = 0.12 + Math.random() * 0.6, f = 900 + Math.random() * 1800; tone(t + d, 0.04, 'sine', f, f * 1.6, (0.03 + Math.random() * 0.05) * v, out, 0.003); }   // droplets falling back
+    PV = 1;
   },
-  mast(v = 1) {
+  mast(v = 1, pan = 0) {
     if (!ok() || v < 0.03) return; const t = AC.currentTime;
-    tone(t, 0.7, 'sawtooth', 110, 70, 0.12 * v, sfxBus, 0.08);    // creak
-    tone(t + 0.05, 0.6, 'sawtooth', 93, 61, 0.08 * v, sfxBus, 0.1);
-    noise(t + 0.75, 0.6, 'lowpass', 900, 100, 0.6 * v);            // crash into the sea
+    PV = vary(0.06); const out = fxVoice(v, pan, { rev: 0.3, life: 2.5, gain: 1.2 });
+    noise(t, 0.03, 'highpass', 5000, 3500, 0.4 * v, 0.7, out, 0.001);      // the spar snaps
+    noise(t, 0.18, 'bandpass', 1500, 600, 0.5 * v, 2, out);
+    tone(t + 0.04, 0.7, 'sawtooth', 110, 70, 0.12 * v, out, 0.08);         // creak as it leans
+    tone(t + 0.09, 0.6, 'sawtooth', 93, 61, 0.08 * v, out, 0.1);
+    noise(t + 0.75, 0.6, 'lowpass', 900, 100, 0.6 * v, 0.7, out);          // crash into the sea
+    noise(t + 0.8, 0.7, 'bandpass', 700, 2200, 0.25 * v, 0.8, out, 0.03);
+    PV = 1;
   },
   pickup() {
     if (!ok()) return; const t = AC.currentTime;
@@ -128,14 +188,34 @@ export const sfx = {
     [523, 659, 784, 1047, 1319].forEach((f, i) => tone(t + i * 0.06, 0.16, 'square', f, f * 1.01, 0.07));
     noise(t, 0.5, 'highpass', 6000, 9000, 0.05);
   },
-  sink(v = 1) {
+  sink(v = 1, pan = 0) {
     if (!ok() || v < 0.03) return; const t = AC.currentTime;
-    noise(t, 1.6, 'lowpass', 600, 60, 0.7 * v); tone(t, 1.2, 'sine', 70, 30, 0.6 * v);
-    for (let i = 0; i < 9; i++) { const f = 220 + Math.random() * 300; tone(t + 0.3 + i * 0.13, 0.07, 'sine', f, f * 2, 0.15 * v); }
+    PV = vary(0.06); const out = fxVoice(v, pan, { rev: 0.35, life: 5, gain: 1.3 });
+    // the hull's timbers groan as she goes down
+    const o = AC.createOscillator(), f = AC.createBiquadFilter(), g = AC.createGain(), lfo = AC.createOscillator(), lg = AC.createGain();
+    o.type = 'sawtooth'; o.frequency.setValueAtTime(95 * PITCH * PV, t); o.frequency.exponentialRampToValueAtTime(48 * PITCH * PV, t + 2.4);
+    lfo.frequency.value = 5.5; lg.gain.value = 6; lfo.connect(lg); lg.connect(o.frequency);
+    f.type = 'bandpass'; f.frequency.value = 420 * PITCH; f.Q.value = 2.5; env(g, t, 0.25, 0.22 * v, 2.6);
+    o.connect(f); f.connect(g); g.connect(out); o.start(t); lfo.start(t); o.stop(t + 2.7); lfo.stop(t + 2.7);
+    noise(t, 2.6, 'lowpass', 700, 50, 0.75 * v, 0.6, out, 0.05);           // the sea rushing into the hold
+    tone(t, 1.6, 'sine', 70, 28, 0.6 * v, out, 0.02);
+    // gurgle: a narrow band of noise whose pitch wobbles
+    const gs = AC.createBufferSource(), gf = AC.createBiquadFilter(), gg = AC.createGain(), gl = AC.createOscillator(), glg = AC.createGain();
+    gs.buffer = noiseBuf; gf.type = 'bandpass'; gf.frequency.value = 380 * PITCH; gf.Q.value = 4; gl.frequency.value = 7; glg.gain.value = 160; gl.connect(glg); glg.connect(gf.frequency);
+    env(gg, t + 0.3, 0.2, 0.35 * v, 2.2); gs.connect(gf); gf.connect(gg); gg.connect(out); gs.start(t + 0.3, Math.random(), 2.4); gl.start(t + 0.3); gl.stop(t + 2.8);
+    // bubbles: rising chirps, thick at first and thinning out
+    for (let i = 0; i < 16; i++) { const d = 0.25 + Math.pow(Math.random(), 1.6) * 2.6, fq = 180 + Math.random() * 420; tone(t + d, 0.05 + Math.random() * 0.06, 'sine', fq, fq * (1.8 + Math.random()), (0.06 + Math.random() * 0.1) * v * (1 - d / 3.2), out, 0.004); }
+    PV = 1;
   },
-  explode(v = 1) {
-    if (!ok() || v < 0.03) return; const t = AC.currentTime;
-    tone(t, 0.8, 'sine', 90, 25, 1.0 * v); noise(t, 1.4, 'lowpass', 3000, 60, 0.9 * v, 0.6);
+  explode(v = 1, pan = 0) {
+    if (!ok() || v < 0.03 || !gate('explode', 60)) return; const t = AC.currentTime;
+    PV = vary(0.07); const out = fxVoice(v, pan, { rev: 0.4, drive: true, life: 4, gain: 1.55 });
+    noise(t, 0.02, 'highpass', 6000, 4000, 0.6 * v, 0.7, out, 0.001);      // the crack
+    tone(t, 0.9, 'sine', 95, 24, 1.0 * v, out, 0.004);
+    noise(t, 1.5, 'lowpass', 3200, 60, 0.9 * v, 0.6, out, 0.003);
+    for (let i = 0; i < 7; i++) noise(t + 0.05 + Math.random() * 0.5, 0.05, 'bandpass', 1500 + Math.random() * 2500, 900, 0.15 * v, 2, out);   // burning debris crackle
+    noise(t + 0.2, 2.2, 'lowpass', 400, 40, 0.35 * v, 0.5, out, 0.2);      // long rumble
+    PV = 1;
   },
   roar(v = 1) {
     if (!ok()) return; const t = AC.currentTime;
