@@ -40,7 +40,7 @@ export const TYPES = {
     aft: { at: -14, deck: 12, top: 13 }, fore: null,
     guns: [13, 21, 29], jib: true,
     masts: [{ x: 24, top: 46, sails: [[14, 28, 7, 6], [30, 41, 5.5, 4.5]], flag: true, nest: 42 }],
-    stats: { speed: 11, turn: 1.3, reload: 1.6, power: 1.05, regen: 0, range: 21, armor: 0.9 }
+    stats: { speed: 11, turn: 1.3, reload: 1.65, power: 1.05, regen: 0, range: 21, armor: 0.9 }
   },
   galleon: {
     name: 'ガレオン', tag: '重装型', desc: '巨大で頑丈、大砲7門。遅くて曲がりにくい。',
@@ -48,7 +48,7 @@ export const TYPES = {
     aft: { at: -22, deck: 19, top: 21 }, fore: { at: 26, deck: 16, top: 17 },
     guns: [16, 23, 30, 37, 44, 51, 58],
     masts: [{ x: 20, top: 46, sails: [[24, 38, 6.5, 5]] }, { x: 36, top: 56, sails: [[22, 35, 10, 9], [37, 50, 8.5, 6.5]], flag: true, nest: 52 }, { x: 52, top: 51, sails: [[21, 33, 9, 8], [35, 46, 7, 5.5]] }],
-    stats: { speed: 7.9, turn: 0.82, reload: 2.6, power: 0.95, regen: 0, range: 24, armor: 0.78 }
+    stats: { speed: 7.9, turn: 0.82, reload: 2.5, power: 0.95, regen: 0, range: 24, armor: 0.78 }
   },
   ghost: {
     name: '幽霊船', tag: '呪い型', desc: '朽ちた船体はゆっくり自分で再生する。呪いの緑炎弾を撃つ。',
