@@ -1140,6 +1140,7 @@ function update(dt) {
       }
     } else remoteShip(s, dt);
     // shared look: wake, smoke from damage, buff aura, roll
+    if (!s.alive) s.aura.visible = false;   // a sunk ship must not leave its buff ring floating on the water
     if (s.alive) {
       s.wakeT -= dt;
       const f = s.fwd();
