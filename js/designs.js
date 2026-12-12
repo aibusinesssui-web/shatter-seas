@@ -48,7 +48,7 @@ export const TYPES = {
     aft: { at: -22, deck: 19, top: 21 }, fore: { at: 26, deck: 16, top: 17 },
     guns: [16, 23, 30, 37, 44, 51, 58],
     masts: [{ x: 20, top: 46, sails: [[24, 38, 6.5, 5]] }, { x: 36, top: 56, sails: [[22, 35, 10, 9], [37, 50, 8.5, 6.5]], flag: true, nest: 52 }, { x: 52, top: 51, sails: [[21, 33, 9, 8], [35, 46, 7, 5.5]] }],
-    stats: { speed: 7.9, turn: 0.82, reload: 2.6, power: 0.95, regen: 0, range: 24, armor: 0.84 }
+    stats: { speed: 7.9, turn: 0.82, reload: 2.6, power: 0.95, regen: 0, range: 24, armor: 0.82 }
   },
   ghost: {
     name: '幽霊船', tag: '呪い型', desc: '朽ちた船体はゆっくり自分で再生する。呪いの緑炎弾を撃つ。',
@@ -57,7 +57,7 @@ export const TYPES = {
     guns: [17, 25, 33, 41], ghost: true,
     masts: [{ x: 17, top: 39, sails: [[20, 32, 5, 4]] }, { x: 30, top: 49, sails: [[19, 30, 8, 7], [32, 43, 6.5, 5]], flag: true, nest: 45 }, { x: 42, top: 44, sails: [[18, 28, 7, 6], [30, 38, 5.5, 4.5]] }],
     hex: { 1: '#1f2422', 2: '#3b403a', 3: '#4b5148', 4: '#5c6152', 5: '#4b5044', 6: '#262a26', 7: '#6fdc8a', 9: '#4a4438', 10: '#b7c7ae', 12: '#0c100e', 13: '#c9f5d2', 14: '#7dffb0', 15: '#7f8a70', 17: '#7dffb0' },
-    stats: { speed: 9, turn: 1.0, reload: 1.7, power: 1.08, regen: 4.5, range: 24, armor: 1.0 }
+    stats: { speed: 9, turn: 1.0, reload: 1.7, power: 1.08, regen: 5, range: 24, armor: 0.96 }
   },
   navy: {
     name: '海軍フリゲート', tag: '長射程型', desc: '黒い船体に金の帯。弾が速く遠くまでまっすぐ飛ぶ。',

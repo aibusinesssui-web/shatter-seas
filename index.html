@@ -171,6 +171,7 @@
   #b-quit { left: 8px; bottom: 8px; } #b-music { left: 54px; bottom: 8px; }
   body.menu-mode #b-music { left: 8px; bottom: 8px; }
   #err { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; text-align: center; padding: 20px; background: var(--deep); font-size: 16px; line-height: 1.7; z-index: 9; }
+  #gpu-lost { position: fixed; inset: 0; z-index: 9; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; background: var(--deep); font-size: 18px; text-align: center; } #gpu-lost[hidden] { display: none; }
   #rotate { display: none; position: fixed; inset: 0; background: var(--deep); z-index: 8; align-items: center; justify-content: center; font-size: 20px; text-align: center; }
   @media (orientation: portrait) and (pointer: coarse) { #rotate { display: flex; } }
   @media (max-height: 460px) {
@@ -179,6 +180,15 @@
     #minimap { width: 120px; } #b-special { width: 84px; height: 84px; }
     .panel { padding: 10px 14px 12px; } .card .pv { aspect-ratio: auto; height: 46px; object-fit: contain; } .stat { margin-top: 0; }
     .tag { margin: 8px 0 12px; } .menu button { min-height: 44px; font-size: 16px; } 
+  }
+  /* phones held sideways: all six ships in one row, so the CPU buttons are on screen without scrolling
+     (scrolling the panel used to leave a finger on the marines card right above them) */
+  @media (max-height: 460px) and (min-aspect-ratio: 4/3) {
+    #p-ship, #p-lobby { width: min(900px, 97vw); }
+    .cards { grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 4px; }
+    .card { padding: 4px 5px 5px; } .card .pv { height: 34px; } .card b { font-size: 12px; } .card small { font-size: 9px; }
+    .stat { font-size: 8px; grid-template-columns: 3.4em 1fr; gap: 2px; white-space: nowrap; } .stat i { height: 4px; }
+    #p-ship h2 { margin: 0 0 4px; font-size: 18px; }
   }
 </style>
 </head>
@@ -266,7 +276,7 @@
       <p><b>勝敗</b>：3分間の撃沈数。穴から浸水すると沈む。沈んでもすぐ復活。</p>
       <p><b>拾う</b>：木材で修理。光の柱の樽はバフ（連射・火薬・追い風・修理・鉄壁・遠眼鏡）、木箱は特殊弾（炸裂・鎖・火炎・散弾・穿孔／右下で発射）。</p>
       <p><b>順位</b>：撃破数が多い順。同じなら沈んだ回数が少ない方が上。</p>
-      <p><b>賞金首</b>：2位に3キル以上差をつけたトップは賞金首になり、沈めると+2。</p>
+      <p><b>賞金首</b>：2位に3キル以上差をつけたトップは賞金首になり、沈めると+2。上位2隻がそろって3位に3キル以上差をつけたときは2隻とも賞金首（+2は3位以下が沈めたときだけ）。</p>
       <p><b>乗り込み</b>：横に並んで減速すると連打勝負。勝てば修理・バフ・特殊弾。</p>
       <p><b>射程</b>：船ごとに届く距離が違う。届かない弾は手前に落ちる。</p>
       <p><b>脅威</b>：クラーケン、大渦、嵐と落雷、海軍の巡視艦。</p>
@@ -277,6 +287,7 @@
 <button class="ui-btn ghost icon" id="b-quit" hidden aria-label="やめる"><svg viewBox="0 0 8 8"><path fill="#9fbad1" d="M1 1h2v1h1v1h1V2h1V1h1v1H6v1H5v1h1v1h1v1H6V6H5V5H4v1H3v1H2V6H1V5h1V4h1V3H2V2H1z"/></svg></button>
 <button class="ui-btn ghost icon" id="b-music" aria-label="音楽"><svg viewBox="0 0 8 8"><path fill="#9fbad1" d="M3 0h5v6H7v1H5V5h2V2H4v5H3v1H1V7H0V6h1V5h2z"/></svg></button>
 <div id="rotate">横向きにしてね</div>
+<div id="gpu-lost" hidden><p>画面を復帰しています…</p><p class="note">戻らないときは再読み込みしてください</p><button id="gpu-reload">再読み込み</button></div>
 <div id="err"></div>
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js" } }
