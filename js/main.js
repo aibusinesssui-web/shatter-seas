@@ -392,12 +392,15 @@ class Ship {
   toVox(lp) { return [Math.floor(lp.x / V + this.L / 2), Math.floor(lp.y / V + this.WL), Math.floor(lp.z / V + this.W / 2)]; }
   world(vx, vy, vz) { return new THREE.Vector3((vx + 0.5 - this.L / 2) * V, (vy + 0.5 - this.WL) * V, (vz + 0.5 - this.W / 2) * V).applyMatrix4(this.group.matrixWorld); }
   sailFrac() { return this.sail0 ? this.sailCount / this.sail0 : 1; }
+  // one HP number for everything: water in the hull and wood shot away both take it down, and 0 means sunk
+  hp() { return clamp(1 - this.sink / this.sinkAt - (1 - this.hullFrac()) * HULL_W, 0, 1); }
   hullFrac() { return !this.own && this.net && this.net.hf >= 0 ? this.net.hf : this.count / this.total; }   // a remote ship's owner knows best
   circles() { const f = this.fwd(), o = this.half - 2.2; return [[this.x + f.x * o, this.z + f.z * o], [this.x - f.x * o, this.z - f.z * o], [this.x, this.z]]; }
   axisDist(px, pz) { const f = this.fwd(), along = clamp((px - this.x) * f.x + (pz - this.z) * f.z, -this.half + 0.5, this.half - 0.5); return Math.hypot(px - (this.x + f.x * along), pz - (this.z + f.z * along)); }
   dispose() { scene.remove(this.group); scene.remove(this.aura); this.aura.material.dispose(); for (const k of this.cm) { if (k.mesh) k.mesh.geometry.dispose(); if (k.glow) k.glow.geometry.dispose(); } this.mat.dispose(); this.label.remove(); }
 }
 const auraGeo = new THREE.RingGeometry(0.86, 1, 40);
+let HULL_W = 0.8, FLOOD_K = 0.3, FLOOD_DMG = 0.8;   // hull loss weight in HP, flooding speed, extra damage taken when full of water
 function flagsOf(s) { if (!s.own) return s.fl || 0; let f = 0; if (s.buffs.fire > 0) f |= FL.fire; if (s.buffs.power > 0) f |= FL.power; if (s.buffs.wind > 0) f |= FL.wind; if (s.buffs.guard > 0) f |= FL.guard; if (s.buffs.sight > 0) f |= FL.sight; if (s.debuff.slow > 0) f |= FL.slow; if (s.debuff.burn > 0) f |= FL.burn; return f; }
 function makeLabel(s) {
   const d = document.createElement('div'); d.className = 'slabel';
@@ -919,7 +922,7 @@ function aiInput(s, dt) {
   let best = 1e9;
   if (bCacheT !== matchT) { bCacheT = matchT; bCache = bountyNow(); }   // once per frame, shared by every CPU
   for (const x of ships) if (x !== s && x.alive && !(s.npc && x.npc)) {
-    const d = Math.hypot(x.x - s.x, x.z - s.z), hurt = x.sink / x.sinkAt + (1 - x.hullFrac());
+    const d = Math.hypot(x.x - s.x, x.z - s.z), hurt = 1 - x.hp();
     const score = d * (LV.hunt ? 1 - Math.min(0.6, hurt * 0.8) : 1) * (bCache.includes(x.id) && !s.npc && !bCache.includes(s.id) ? 0.55 : 1);   // strong CPUs go for the ship that is already sinking; every CPU prefers the bounty
     if (score < best) { best = score; fd = d; foe = x; }
   }
@@ -945,7 +948,7 @@ function aiInput(s, dt) {
   let goal = null, gd = 1e9;
   for (const it of items) { const d = Math.hypot(it.x - s.x, it.z - s.z); if (d < 24 && d < gd) { gd = d; goal = it; } }
   if (!goal && s.lost.length > 60 * s.size && fd > 12) for (const p of P.planks.items) { if (p.src === s && p.t < 8) continue; const d = Math.hypot(p.p.x - s.x, p.p.z - s.z); if (d < 20 && d < gd) { gd = d; goal = { x: p.p.x, z: p.p.z }; } }
-  if (goal && !boarding && (fd > rangeOf(s) * 0.7 || !foe || s.sink / s.sinkAt > 0.5)) want = head(goal.x, goal.z);
+  if (goal && !boarding && (fd > rangeOf(s) * 0.7 || !foe || s.hp() < 0.5)) want = head(goal.x, goal.z);
   // flee threats
   for (const t of tentacles.values()) if (matchT < t.at && Math.hypot(t.x - s.x, t.z - s.z) < 6) want = head(s.x * 2 - t.x, s.z * 2 - t.z);
   if (evActive('whirl') && Math.hypot(ev.x - s.x, ev.z - s.z) < 13) want = head(s.x * 2 - ev.x, s.z * 2 - ev.z) + 0.5;
@@ -1119,21 +1122,21 @@ function update(dt) {
         collide(s);
         // water comes in through the holes over time (more holes, faster, but with diminishing returns) and the pumps
         // slowly take it out, so a waterline volley leaves seconds to repair or flee instead of sinking at once
-        const lr = s.leak / s.size, wreck = Math.max(0, 0.8 - s.hullFrac());
+        const lr = s.leak / s.size;
         // out of the line of fire (no hit for 3 s) the crew patches the lowest holes and works the pumps harder, so
         // running away from a fight can save a leaking ship even with no wood around
         const calm = clamp((time - s.lastHitT - 3) / 3, 0, 1);
-        if (calm > 0 && s.lost.length) s.repairQ += (1.5 + 2.5 * calm) * s.size * dt;
-        const inflow = s.sinkAt * (0.5 * lr / (lr + 90) + wreck * 1.0), drain = s.sinkAt * (0.03 + 0.1 * calm);
+        if (calm > 0 && s.leak > 0) s.repairQ += (1.5 + 2.5 * calm) * s.size * dt;   // only plugs holes near the waterline; shot-away topsides need wood
+        const inflow = s.sinkAt * FLOOD_K * lr / (lr + 90), drain = s.sinkAt * (0.03 + 0.1 * calm);
         s.water = clamp((s.water || 0) + (inflow - drain) * dt, 0, s.sinkAt * 1.2);
         s.sink += (s.water - s.sink) * Math.min(1, dt * 2);
-        if (s === me) { const f = s.sink / s.sinkAt; if (f > 0.6 && !s.warned) { s.warned = true; toast('浸水！ 木材を拾え', '#4fb3e8'); sfx.horn(); } if (f < 0.4) s.warned = false; }
+        if (s === me) { const f = s.hp(); if (f < 0.35 && !s.warned) { s.warned = true; toast('危ない！ 逃げるか木材を拾え', '#4fb3e8'); sfx.horn(); } if (f > 0.5) s.warned = false; }
         s.list += (s.listT - s.list) * Math.min(1, dt);
         if (s.st.regen && s.lost.length) s.repairQ += s.st.regen * dt;
         if (s.repairQ >= (s.st.regen ? 1 : 3)) { const did = repair(s, Math.min(4, Math.floor(s.repairQ)));   /* patches land in small batches: fewer mesh rebuilds on phones */ s.repairQ -= did || s.repairQ; s.pendRep += did; }
         if (!s.lost.length) s.repairQ = 0;
         s.repFlushT -= dt; if (s.repFlushT <= 0) { s.repFlushT = 1.0; flushRep(s); }
-        if (s.sink > s.sinkAt && phase !== 'menu') { const killer = die(s); if (killer) { const bl = bountyNow(), bonus = killer !== s.id && bl.includes(s.id) && !bl.includes(killer) ? 2 : 1; meta[s.id].kc[killer] = (meta[s.id].kc[killer] || 0) + bonus; } }
+        if (s.hp() <= 0 && phase !== 'menu') { const killer = die(s); if (killer) { const bl = bountyNow(), bonus = killer !== s.id && bl.includes(s.id) && !bl.includes(killer) ? 2 : 1; meta[s.id].kc[killer] = (meta[s.id].kc[killer] || 0) + bonus; } }
       } else {
         s.deadT += dt; s.sink += dt * 1.4; s.roll += dt * 0.25 * (s.list >= 0 ? 1 : -1);
         if (s.deadT > RESPAWN_T && phase === 'play') { if (s.npc) { removeShip(s, false); continue; } respawnOwn(s); continue; }
@@ -1196,7 +1199,7 @@ function updateBalls(dt) {
           if (g.get(vx, vy, vz) || g.get(vx + 1, vy, vz) || g.get(vx - 1, vy, vz) || g.get(vx, vy, vz + 1) || g.get(vx, vy, vz - 1) || g.get(vx, vy + 1, vz)) {
             b.dead = true; if (HIT_HOOK) HIT_HOOK(b.owner, s.id);
             if (s.shield > 0) { sparksAt(b.p, 8); sfx.clash(); break; }
-            if (s.own) { const dl = b.v.clone().normalize().transformDirection(s.inv); ownHit(s, vx, vy, vz, rnd(2.6, 3.3) * b.pow * (s.st.armor || 1) * (b.kind === 1 ? 1.5 : 1) * (s.buffs.guard > 0 ? 0.6 : 1), b.owner, dl, b.kind); if (b.kind === 2) s.debuff.slow = 6; if (b.kind === 3) s.debuff.burn = 6; }
+            if (s.own) { const dl = b.v.clone().normalize().transformDirection(s.inv); ownHit(s, vx, vy, vz, rnd(2.6, 3.3) * b.pow * (s.st.armor || 1) * (b.kind === 1 ? 1.5 : 1) * (s.buffs.guard > 0 ? 0.6 : 1) * (1 + FLOOD_DMG * clamp(s.sink / s.sinkAt, 0, 1)), b.owner, dl, b.kind); if (b.kind === 2) s.debuff.slow = 6; if (b.kind === 3) s.debuff.burn = 6; }
             else { sparksAt(b.p, 6, null, b.ghost); }      // the owner's device sends the real damage
             break;
           }
@@ -1316,7 +1319,7 @@ function updateLabels() {
     if (s.label.classList.contains('bounty') !== bountyIds.includes(s.id)) s.label.classList.toggle('bounty', bountyIds.includes(s.id));   // respawned ships get a new label
     tmpV.set(s.x, 6.5 + s.size * 2, s.z).project(camera);
     s.label.style.transform = `translate(${((tmpV.x + 1) / 2 * innerWidth) | 0}px, ${((1 - tmpV.y) / 2 * innerHeight) | 0}px) translate(-50%, -100%)`;
-    s.label._fill.style.width = (clamp(s.hullFrac() - s.sink / s.sinkAt * 0.5, 0, 1) * 100).toFixed(0) + '%';
+    s.label._fill.style.width = (s.hp() * 100).toFixed(0) + '%';
   }
 }
 let toastT = 0, bannerT = 0, hudBuffKey = '', hudBoardKey = '', mmT = 0;
@@ -1395,9 +1398,9 @@ function hud(dt) {
   drawMinimap(dt);
   const s = me;
   $('me-name').textContent = s.name + '（' + TYPES[s.type].name + '）'; $('me-name').style.color = CREWS[s.crew].css;
-  $('me-hull').style.width = (s.hullFrac() * 100).toFixed(1) + '%';
+  $('me-hull').style.width = (s.hp() * 100).toFixed(1) + '%';
   $('me-leak').style.width = (clamp(s.sink / s.sinkAt, 0, 1) * 100).toFixed(1) + '%';
-  const dz = s.alive && phase === 'play' && s.sink / s.sinkAt > 0.6; $('me-leak').parentElement.classList.toggle('danger', dz); $('danger').classList.toggle('on', dz);
+  const dz = s.alive && phase === 'play' && s.hp() < 0.3; $('me-hull').parentElement.classList.toggle('danger', dz); $('danger').classList.toggle('on', dz);
   const rel = s.st.reload * (s.buffs.fire > 0 ? 0.5 : 1);
   $('me-rl0').style.width = ((1 - s.rl[0] / rel) * 100).toFixed(0) + '%'; $('me-rl1').style.width = ((1 - s.rl[1] / rel) * 100).toFixed(0) + '%';
   $('me-wood').textContent = '木材 ' + s.wood;
@@ -1705,4 +1708,4 @@ function frame() {
   renderer.setRenderTarget(null); renderer.render(postScene, postCam);
 }
 let AUTO = false, PAUSED = false, BOARD_AI = true;   // test hook: let the CPU sail the player's ship
-window.game = { setBoardAI: (v) => { BOARD_AI = v; }, setHitHook: (f) => { HIT_HOOK = f; }, get world() { return world; }, bounty: () => { const b = bountyNow(); return b.length ? b : null; }, pause: (v) => { PAUSED = v; }, get battles() { return [...battles.values()].map((b) => ({ t: b.t, done: b.done, line: b.line, sol: Object.values(SOL).reduce((a, v) => a + v.body.items.length, 0) })); }, startCustom: (types) => { mode = 'solo'; isHost = true; net = null; roster = types.map((t, i) => ({ i: i ? 'cpu' + i : 'you', nm: i ? 'CPU' + i : 'あなた', tp: t, c: i, o: i ? '' : 'local' })); startMatch((Math.random() * 1e9) | 0); me = byId('you'); for (const s of ships) { s.own = true; s.cpu = s !== me; } }, setAuto: (v) => { AUTO = v; }, pump: (n) => { for (let i = 0; i < n; i++) { if (net) consume(); update(STEP); if (net && i % 4 === 0) publish(); } }, hostStart: () => hostStart(), enterRoom, get net() { return net; }, get ships() { return ships; }, get me() { return me; }, step: (n) => { for (let i = 0; i < n; i++) update(STEP); }, fire, touch, keys, get state() { return { phase, mode, matchT, ev, items: items.length, n: ships.length, aw: world.aw }; }, startSolo, setEvent: (t) => { ev = { i: ++evSeq, t, x: 0, z: 0, s: matchT, d: t === 'navy' ? 45 : 20, w: 0.5, k: [] }; nextEvT = matchT + 999; if (t === 'navy') spawnNavy(); }, scores, renderer };
+window.game = { setBoardAI: (v) => { BOARD_AI = v; }, setHitHook: (f) => { HIT_HOOK = f; }, get world() { return world; }, tune: (o) => { if (o.w != null) HULL_W = o.w; if (o.k != null) FLOOD_K = o.k; if (o.d != null) FLOOD_DMG = o.d; }, bounty: () => { const b = bountyNow(); return b.length ? b : null; }, pause: (v) => { PAUSED = v; }, get battles() { return [...battles.values()].map((b) => ({ t: b.t, done: b.done, line: b.line, sol: Object.values(SOL).reduce((a, v) => a + v.body.items.length, 0) })); }, startCustom: (types) => { mode = 'solo'; isHost = true; net = null; roster = types.map((t, i) => ({ i: i ? 'cpu' + i : 'you', nm: i ? 'CPU' + i : 'あなた', tp: t, c: i, o: i ? '' : 'local' })); startMatch((Math.random() * 1e9) | 0); me = byId('you'); for (const s of ships) { s.own = true; s.cpu = s !== me; } }, setAuto: (v) => { AUTO = v; }, pump: (n) => { for (let i = 0; i < n; i++) { if (net) consume(); update(STEP); if (net && i % 4 === 0) publish(); } }, hostStart: () => hostStart(), enterRoom, get net() { return net; }, get ships() { return ships; }, get me() { return me; }, step: (n) => { for (let i = 0; i < n; i++) update(STEP); }, fire, touch, keys, get state() { return { phase, mode, matchT, ev, items: items.length, n: ships.length, aw: world.aw }; }, startSolo, setEvent: (t) => { ev = { i: ++evSeq, t, x: 0, z: 0, s: matchT, d: t === 'navy' ? 45 : 20, w: 0.5, k: [] }; nextEvT = matchT + 999; if (t === 'navy') spawnNavy(); }, scores, renderer };
