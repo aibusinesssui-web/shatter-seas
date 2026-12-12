@@ -9,7 +9,7 @@ let seqBus = null, trackSync = false;                                  // the sy
 let trackG = null, trackLP = null, trackBuf = null, trackOn = false, trackNext = 0, trackTimer = null;
 // loop region and tempo measured from the file (tools/bgm_beats.py): the loop is whole bars and the crossfade is one bar,
 // so the beat carries across the seam; the threat drums lock to the same beat
-const TRACK = { url: 'audio/bgm-battle.m4a', vol: 0.19, bpm: 129.95, beats: 4, loopStart: 0.5, loopEnd: 76.2229, xf: 1.8469 };   // 41 bars; the file is cut 0.5 s before the loop
+const TRACK = { url: 'audio/bgm-battle.mp4', vol: 0.19, bpm: 129.95, beats: 4, loopStart: 0.5, loopEnd: 76.2229, xf: 1.8469 };   // 41 bars; the file is cut 0.5 s before the loop
 const MUSIC_VOL = 0.13;   // battle music sits well under the effects
 const PITCH = 0.7;        // every effect is pitched down by this factor (about six semitones)
 const TRANSPOSE = -5;     // the music is played five semitones lower than written
