@@ -870,7 +870,7 @@ function updateBoard(s, dt) {
     const k = Math.min(1, dt * 3) * (o.own ? 0.5 : 1); s.x += dx / d * (d - want) * k; s.z += dz / d * (d - want) * k; }
   if (s.cpu || (AUTO && s === me)) {
     // each fight the crew is in a different form (a good or a bad day), and now and then they fumble for a beat: totals vary from fight to fight
-    if (b.cpuK == null) b.cpuK = s.npc ? rnd(0.9, 1.25) : rnd(0.75, 1.45);
+    if (b.cpuK == null) b.cpuK = s.npc ? rnd(1.1, 1.5) : rnd(1.0, 1.8);   // the crew's form this fight: totals vary from fight to fight
     b.cpuT = (b.cpuT || 0) - dt;
     if (b.cpuT <= 0) { b.taps += boardMult(s); const tr = s.npc ? [4, 5.5] : CPU_LV[cpuLevel].tap; b.cpuT = 1 / (rnd(tr[0], tr[1]) * b.cpuK) + (Math.random() < 0.08 ? rnd(0.15, 0.4) : 0); }
   }
@@ -1009,7 +1009,8 @@ function aiInput(s, dt) {
     else { o.target = away; o.thr = 0.8; }
   }
   s.aiT -= dt;
-  if (foe) { const rel = wrap(head(foe.x, foe.z) - s.h); const L = s.npc ? CPU_LV[1] : CPU_LV[cpuLevel]; if (fd < rangeOf(s) && Math.abs(Math.abs(rel) - Math.PI / 2) < L.arc && s.aiT <= 0) { if (s.ammo && L.smart && fd < rangeOf(s) * 0.8) o.special = true; else o.fire = true; s.aiT = rnd(L.gap[0], L.gap[1]); } }
+  if (foe) { const rel = wrap(head(foe.x, foe.z) - s.h); const L = s.npc ? CPU_LV[1] : CPU_LV[cpuLevel]; const rv = s.right(), facing = (foe.x - s.x) * rv.x + (foe.z - s.z) * rv.z >= 0 ? 1 : 0;   // the broadside that points at the foe
+    if (fd < rangeOf(s) && Math.abs(Math.abs(rel) - Math.PI / 2) < L.arc && s.aiT <= 0 && s.rl[facing] <= 0) {   /* only try once that side has reloaded, so a fast-loading ship really fires faster */ if (s.ammo && L.smart && fd < rangeOf(s) * 0.8) o.special = true; else o.fire = true; s.aiT = rnd(L.gap[0], L.gap[1]); } }
   return o;
 }
 
@@ -1607,11 +1608,19 @@ function showResults(rk) {
   $('end-note').textContent = isHost ? '' : 'ホスト待ち';
   show('p-end');
 }
+let lastCpuTypes = null;
 function startSolo() {
   mode = 'solo'; isHost = true; net = null;
-  const types = TYPE_KEYS.filter((t) => t !== myType);
+  // the CPU crews pick different ships every match (and not the very same line-up as last time when there is a choice)
+  const others = TYPE_KEYS.filter((t) => t !== myType);
+  let pick = [], tries = 0;
+  do {
+    const bag = others.slice().sort(() => Math.random() - 0.5);
+    pick = Array.from({ length: cpuCount }, (_, k) => k < bag.length ? bag[k] : TYPE_KEYS[(Math.random() * TYPE_KEYS.length) | 0]);
+  } while (++tries < 12 && lastCpuTypes && pick.slice().sort().join() === lastCpuTypes.slice().sort().join() && cpuCount < others.length);
+  lastCpuTypes = pick;
   roster = [{ i: 'you', nm: myName || 'あなた', tp: myType, c: 0, o: 'local' }];
-  for (let k = 0; k < cpuCount; k++) roster.push({ i: 'cpu' + (k + 1), nm: 'CPU' + (k + 1), tp: [myType, ...types][(k + 1) % TYPE_KEYS.length], c: k + 1, o: '' });
+  for (let k = 0; k < cpuCount; k++) roster.push({ i: 'cpu' + (k + 1), nm: 'CPU' + (k + 1), tp: pick[k], c: k + 1, o: '' });
   roster[0].o = 'local';
   startMatch((Math.random() * 1e9) | 0);
   for (const r of roster) if (r.o === 'local') { me = byId(r.i); }

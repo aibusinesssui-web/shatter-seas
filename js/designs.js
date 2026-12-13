@@ -40,7 +40,7 @@ export const TYPES = {
     aft: { at: -14, deck: 12, top: 13 }, fore: null,
     guns: [13, 21, 29], jib: true,
     masts: [{ x: 24, top: 46, sails: [[14, 28, 7, 6], [30, 41, 5.5, 4.5]], flag: true, nest: 42 }],
-    stats: { speed: 11, turn: 1.3, reload: 1.8, power: 1.05, regen: 0, range: 23, armor: 0.95, gunGuard: true }
+    stats: { speed: 11, turn: 1.3, reload: 1.85, power: 1.05, regen: 0, range: 23, armor: 0.95, gunGuard: true }
   },
   galleon: {
     name: 'ガレオン', tag: '重装型', desc: '巨大で頑丈、大砲7門。遅くて曲がりにくい。',
@@ -75,7 +75,7 @@ export const TYPES = {
     guns: [16, 24, 32, 40], flagStyle: 'anchor', soldiers: true,
     masts: [{ x: 20, top: 44, sails: [[19, 31, 7.5, 6.5], [33, 40, 5.5, 4.5]], flag: true, nest: 41 }, { x: 36, top: 40, sails: [[18, 28, 7, 6], [30, 36, 5, 4]] }],
     hex: { 1: '#2b3138', 2: '#46515c', 3: '#55616d', 6: '#2a3036', 7: '#d8d8d8', 10: '#f2f2ee' },
-    stats: { speed: 9.2, turn: 1.05, reload: 2.4, power: 1.05, regen: 0, board: 1.22, range: 18, armor: 0.97 }
+    stats: { speed: 9.2, turn: 1.05, reload: 2.2, power: 1.05, regen: 0, board: 1.3, range: 20, armor: 0.97 }
   }
 };
 export const TYPE_KEYS = ['brig', 'sloop', 'galleon', 'ghost', 'navy', 'marines'];
