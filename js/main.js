@@ -783,7 +783,9 @@ function checkBoarding(s) {
   for (const o of ships) {
     if (!pairOk(s, o) || (o.board && o.board.with !== s.id)) continue;
     const d = Math.hypot(o.x - s.x, o.z - s.z), dh = wrap(o.h - s.h);
-    if (d < s.rad + o.rad + 3.6 && Math.abs(s.v) < 4.8 && Math.abs(o.v) < 4.8 && Math.abs(Math.sin(dh)) < 0.75) {
+    // slow alongside: either both ships have eased off, or they sail side by side at nearly the same speed (closing on a ship that keeps sailing works too)
+    const rel = Math.hypot(Math.cos(s.h) * s.v - Math.cos(o.h) * o.v, Math.sin(s.h) * s.v - Math.sin(o.h) * o.v);
+    if (d < s.rad + o.rad + 3.6 && (Math.abs(s.v) < 4.8 && Math.abs(o.v) < 4.8 || rel < 4.8) && Math.abs(Math.sin(dh)) < 0.75) {
       const sv = Math.abs(s.v), ov = Math.abs(o.v);   // whoever is still sailing in when the hulls meet started it
       s.board = { with: o.id, t: 0, taps: 0, init: sv > ov + 0.3 }; s.v = 0; s.turn = 0;
       if (o.own && !o.board) { o.board = { with: s.id, t: 0, taps: 0, init: ov > sv + 0.3 }; o.v = 0; o.turn = 0; }   // both ships enter the fight on the same frame
