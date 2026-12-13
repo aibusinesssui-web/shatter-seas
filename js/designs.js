@@ -32,15 +32,15 @@ export const TYPES = {
     aft: { at: -17, deck: 15, top: 17 }, fore: { at: 21, deck: 13, top: 14 },
     guns: [15, 22, 29, 36, 43],
     masts: [{ x: 16, top: 40, sails: [[20, 33, 5.5, 4]] }, { x: 29, top: 50, sails: [[19, 31, 8.5, 7.5], [33, 44, 7, 5.5]], flag: true, nest: 46 }, { x: 42, top: 45, sails: [[18, 29, 7.5, 6.5], [31, 40, 6, 5]] }],
-    stats: { speed: 8.8, turn: 0.95, reload: 2.1, power: 1.08, regen: 0, range: 26, armor: 0.96 }
+    stats: { speed: 8.8, turn: 0.95, reload: 2.1, power: 1.08, regen: 0, range: 26, armor: 0.92 }
   },
   sloop: {
-    name: 'スループ', tag: '快速型', desc: '小さく速く、よく曲がる。装填も早いが船体はもろい。',
+    name: 'スループ', tag: '快速型', desc: '小さく速く、よく曲がる。装填が早く、砲台は頑丈で壊れにくい。',
     L: 46, W: 16, H: 48, WL: 5, base: 4.3, flare: 0.24, deck: 9, top: 11, bowRise: 10,
     aft: { at: -14, deck: 12, top: 13 }, fore: null,
     guns: [13, 21, 29], jib: true,
     masts: [{ x: 24, top: 46, sails: [[14, 28, 7, 6], [30, 41, 5.5, 4.5]], flag: true, nest: 42 }],
-    stats: { speed: 11, turn: 1.3, reload: 1.65, power: 1.05, regen: 0, range: 23, armor: 0.95 }
+    stats: { speed: 11, turn: 1.3, reload: 1.65, power: 1.05, regen: 0, range: 23, armor: 0.88, gunGuard: true }
   },
   galleon: {
     name: 'ガレオン', tag: '重装型', desc: '巨大で頑丈、大砲7門。遅くて曲がりにくい。',

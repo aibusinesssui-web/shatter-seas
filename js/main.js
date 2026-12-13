@@ -426,6 +426,7 @@ function carve(s, cx, cy, cz, r, seed) {
   for (let y = cy - K; y <= cy + K; y++) for (let z = cz - K; z <= cz + K; z++) for (let x = cx - K; x <= cx + K; x++) {
     const id = g.get(x, y, z); if (!id) continue;
     const d2 = (x - cx) ** 2 + (y - cy) ** 2 + (z - cz) ** 2;
+    if (id === 8 && s.st.gunGuard && d2 > r * r * 0.3) continue;   // sturdy gun mounts: only a near-direct hit knocks a cannon out
     if (d2 <= r * r + R() * 3) { g.set(x, y, z, 0); s.lost.push({ x, y, z, id }); out.push({ x, y, z, id }); s.mark(x, id, -1); }
   }
   return out;
