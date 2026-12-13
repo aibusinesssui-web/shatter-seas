@@ -40,7 +40,7 @@ export const TYPES = {
     aft: { at: -14, deck: 12, top: 13 }, fore: null,
     guns: [13, 21, 29], jib: true,
     masts: [{ x: 24, top: 46, sails: [[14, 28, 7, 6], [30, 41, 5.5, 4.5]], flag: true, nest: 42 }],
-    stats: { speed: 11, turn: 1.3, reload: 1.65, power: 1.05, regen: 0, range: 23, armor: 0.88, gunGuard: true }
+    stats: { speed: 11, turn: 1.3, reload: 1.65, power: 1.05, regen: 0, range: 23, armor: 0.86, gunGuard: true }
   },
   galleon: {
     name: 'ガレオン', tag: '重装型', desc: '巨大で頑丈、大砲7門。遅くて曲がりにくい。',
@@ -66,7 +66,7 @@ export const TYPES = {
     guns: [14, 20, 26, 32, 38, 44], flagStyle: 'cross',
     masts: [{ x: 17, top: 42, sails: [[20, 33, 5.5, 4.5]] }, { x: 31, top: 51, sails: [[19, 31, 8.5, 7.5], [33, 45, 7, 5.5]], flag: true, nest: 47 }, { x: 45, top: 46, sails: [[18, 29, 7.5, 6.5], [31, 41, 6, 5]] }],
     hex: { 1: '#16161c', 2: '#23232b', 3: '#2c2c36', 6: '#14141a', 7: '#e8c060', 10: '#f6f3ea', 4: '#d2ab72' },
-    stats: { speed: 9, turn: 0.95, reload: 2.25, power: 1.0, regen: 0, spread: 0.4, range: 33, armor: 1.0 }
+    stats: { speed: 9, turn: 0.95, reload: 2.25, power: 1.0, regen: 0, spread: 0.4, range: 33, armor: 0.95 }
   },
   marines: {
     name: '海兵隊', tag: '白兵戦型', desc: '甲板に兵士がずらり。乗り込み勝負にとても強い。',

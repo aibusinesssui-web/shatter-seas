@@ -17,6 +17,7 @@ const ballSpeedOf = (st) => Math.sqrt(st.range * 18) * 1.02;   // the speed whos
 function launchAngle(BS, D, dy) { const s2 = BS * BS, disc = s2 * s2 - 18 * (18 * D * D + 2 * dy * s2); return disc >= 0 ? Math.atan((s2 - Math.sqrt(disc)) / (18 * Math.max(D, 0.01))) : Math.PI / 4; }
 const flightTime = (BS, D, dy) => Math.max(D, 0.01) / (BS * Math.cos(launchAngle(BS, D, dy)));
 let HIT_HOOK = null;
+const HP_REF = 5000;   // voxels: hull damage is scored against at least this many, so small ships are not shredded by the same-size holes
 let BOARD_FLOOD = 0.35, CALM_DELAY = 1.5, SAFE_R = 26;   // flood rate while boarding; seconds without a hit before the crew patches (tunable from tests)   // test hook: called (shooterId, targetId) for every cannonball that strikes a hull
 const V = 0.2, G = 18, BALL_SPEED = 24, FH = 28, PITCH = 52 * Math.PI / 180;
 const MATCH_TIME = 180, RESPAWN_T = 4.5, STEP = 1 / 60, BUFF_T = 16, MAX_SHIPS = 6;
@@ -404,7 +405,7 @@ class Ship {
   world(vx, vy, vz) { return new THREE.Vector3((vx + 0.5 - this.L / 2) * V, (vy + 0.5 - this.WL) * V, (vz + 0.5 - this.W / 2) * V).applyMatrix4(this.group.matrixWorld); }
   sailFrac() { return this.sail0 ? this.sailCount / this.sail0 : 1; }
   // one HP number for everything: water in the hull and wood shot away both take it down, and 0 means sunk
-  hp() { return clamp(1 - this.sink / this.sinkAt - (1 - this.hullFrac()) * HULL_W, 0, 1); }
+  hp() { return clamp(1 - this.sink / this.sinkAt - (1 - this.hullFrac()) * HULL_W * this.total / Math.max(this.total, HP_REF), 0, 1); }   // a small hull loses no more HP per voxel than a mid-size one
   hullFrac() { return !this.own && this.net && this.net.hf >= 0 ? this.net.hf : this.count / this.total; }   // a remote ship's owner knows best
   circles() { const f = this.fwd(), o = this.half - 2.2; return [[this.x + f.x * o, this.z + f.z * o], [this.x - f.x * o, this.z - f.z * o], [this.x, this.z]]; }
   axisDist(px, pz) { const f = this.fwd(), along = clamp((px - this.x) * f.x + (pz - this.z) * f.z, -this.half + 0.5, this.half - 0.5); return Math.hypot(px - (this.x + f.x * along), pz - (this.z + f.z * along)); }
@@ -1134,7 +1135,7 @@ function update(dt) {
         collide(s);
         // water comes in through the holes over time (more holes, faster, but with diminishing returns) and the pumps
         // slowly take it out, so a waterline volley leaves seconds to repair or flee instead of sinking at once
-        const lr = s.leak / s.size;
+        const lr = s.leak / Math.max(s.size, 0.95);   // a small hull no longer floods faster for the same holes
         // out of the line of fire (no hit for 1.5 s and no foe within SAFE_R) the crew patches the lowest holes and works the pumps harder, so
         // running away from a fight can save a leaking ship even with no wood around
         const safe = !ships.some((o) => o !== s && o.alive && !(s.npc && o.npc) && Math.hypot(o.x - s.x, o.z - s.z) < SAFE_R);   // only once no foe is close: an escape, not a lull in a knife fight
