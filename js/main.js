@@ -783,6 +783,7 @@ function updateEvents(dt) {
 // ------------------------------------------------------------------ boarding: side by side and slow -> grapple, mash to win
 function pairOk(s, o) { return o !== s && o.alive && !(s.boardCd[o.id] > matchT); }
 const boardMult = (s) => (s.st.board || 1) * (s.board && s.board.init ? 1.2 : 1);
+const BOARD_T = 2.6;   // seconds of mashing in a boarding fight
 const BOARD_REST = 5;   // seconds after any boarding before that ship can be grappled again (stops chain boardings in a crowd)
 const boardRested = (x) => matchT - (x.boardEndT ?? -99) >= BOARD_REST;
 function trackBoard(x) {   // when did this ship's last boarding end? (local ships: s.board; remote ships: their synced state)
@@ -867,19 +868,24 @@ function updateBoard(s, dt) {
   { const dx = o.x - s.x, dz = o.z - s.z, d = Math.hypot(dx, dz) || 1e-3, want = s.rad + o.rad + 3.0;
     if (d > s.rad + o.rad + 7) { s.board = null; s.boardCd[o.id] = matchT + 4; const bt = battles.get([s.id, o.id].sort().join('|')); if (bt) battles.delete([s.id, o.id].sort().join('|')); return; }
     const k = Math.min(1, dt * 3) * (o.own ? 0.5 : 1); s.x += dx / d * (d - want) * k; s.z += dz / d * (d - want) * k; }
-  if (s.cpu || (AUTO && s === me)) { b.cpuT = (b.cpuT || 0) - dt; if (b.cpuT <= 0) { b.taps += boardMult(s); const tr = s.npc ? [4, 5.5] : CPU_LV[cpuLevel].tap; b.cpuT = 1 / rnd(tr[0], tr[1]); } }
+  if (s.cpu || (AUTO && s === me)) {
+    // each fight the crew is in a different form (a good or a bad day), and now and then they fumble for a beat: totals vary from fight to fight
+    if (b.cpuK == null) b.cpuK = s.npc ? rnd(0.9, 1.25) : rnd(0.75, 1.45);
+    b.cpuT = (b.cpuT || 0) - dt;
+    if (b.cpuT <= 0) { b.taps += boardMult(s); const tr = s.npc ? [4, 5.5] : CPU_LV[cpuLevel].tap; b.cpuT = 1 / (rnd(tr[0], tr[1]) * b.cpuK) + (Math.random() < 0.08 ? rnd(0.15, 0.4) : 0); }
+  }
   if (Math.random() < dt * 8) {
     const mid = new THREE.Vector3((s.x + o.x) / 2, 1.2, (s.z + o.z) / 2);
     sparksAt(mid.clone().add(new THREE.Vector3(rnd(-2, 2), rnd(0, 0.6), rnd(-2, 2))), 3);
     if (s === me || o === me) sfx.clash();
   }
-  if (b.t >= 3.4) {
+  if (b.t >= BOARD_T) {
     const mine = b.taps, theirs = boardTaps(o, s.id);
     let win = mine > theirs || (mine === theirs && s.id < o.id);
     if (o.lastTaps && o.lastTaps.with === s.id && matchT - o.lastTaps.t < 0.5) win = !o.lastTaps.win;   // the other side already decided: agree with it
     if (!o.own && s.id > o.id) {   // the other ship is on another device and decides: wait (up to 1.5 s) for its verdict
       const nb = o.netBoard;
-      if (nb && nb[0] === s.id && nb.length > 2) win = !nb[2]; else if (b.t < 4.9) return;
+      if (nb && nb[0] === s.id && nb.length > 2) win = !nb[2]; else if (b.t < BOARD_T + 1.5) return;
     }
     s.boardCd[o.id] = matchT + 12; s.board = null; s.lastTaps = { with: o.id, taps: mine, t: matchT, win };
     { const bt = battles.get([s.id, o.id].sort().join('|')); if (bt && !bt.done) { bt.done = true; bt.endT = 0; bt.winner = win ? s.id : o.id; } }
@@ -1465,7 +1471,7 @@ function hud(dt) {
   }
   if (b) { const o = byId(b.with); const th = o ? boardTaps(o, s.id) : 0; const sh = b.taps + th > 0 ? b.taps / (b.taps + th) : 0.5; $('tap-me').style.width = (sh * 100).toFixed(0) + '%'; $('tap-me').style.background = CREWS[s.crew].css; $('tap-me').parentElement.style.background = '#1a2433';
     const v = $('tug-v'); v.textContent = sh > 0.55 ? '優勢！ このまま連打' : sh < 0.45 ? '劣勢！ もっと連打' : '互角！'; v.style.color = sh > 0.55 ? CREWS[s.crew].css : sh < 0.45 ? '#ff8a7a' : '#fff0b8';
-    $('tug-me').textContent = Math.round(b.taps); $('tug-op').textContent = Math.round(th); $('tap-left').textContent = (b.init ? '先手×1.2　' : '') + '右側を連打！ 残り ' + Math.max(0, 3.4 - b.t).toFixed(1) + '秒'; }
+    $('tug-me').textContent = Math.round(b.taps); $('tug-op').textContent = Math.round(th); $('tap-left').textContent = (b.init ? '先手×1.2　' : '') + '右側を連打！ 残り ' + Math.max(0, BOARD_T - b.t).toFixed(1) + '秒'; }
 }
 
 // ------------------------------------------------------------------ online glue
