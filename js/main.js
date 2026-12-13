@@ -22,7 +22,7 @@ const HP_REF = 5000;   // voxels: hull damage is scored against at least this ma
 let BOARD_FLOOD = 0.35, CALM_DELAY = 1.5, SAFE_R = 26;   // flood rate while boarding; seconds without a hit before the crew patches (tunable from tests)   // test hook: called (shooterId, targetId) for every cannonball that strikes a hull
 const V = 0.2, G = 18, BALL_SPEED = 24, FH = 28, PITCH = 52 * Math.PI / 180;
 const MATCH_TIME = 180, RESPAWN_T = 4.5, STEP = 1 / 60, BUFF_T = 16, MAX_SHIPS = 6;
-const BUFFS = { fire: { name: '連射', col: '#ffd23a', desc: '12秒間 装填が2倍速' }, power: { name: '火薬増量', col: '#ff6a3a', desc: '12秒間 威力1.5倍' }, wind: { name: '追い風', col: '#5ad8ff', desc: '12秒間 速さ1.35倍' }, fix: { name: '修理', col: '#5aff8a', desc: '船がすぐ直る' } , guard: { name: '鉄壁', col: '#b48cff', desc: '12秒間 受けるダメージ0.6倍' }, sight: { name: '遠眼鏡', col: '#ff7ac8', desc: '12秒間 射程1.3倍' } };
+const BUFFS = { fire: { name: '連射', col: '#ffd23a', desc: BUFF_T + '秒間 装填が2倍速' }, power: { name: '火薬増量', col: '#ff6a3a', desc: BUFF_T + '秒間 威力1.5倍' }, wind: { name: '追い風', col: '#5ad8ff', desc: BUFF_T + '秒間 速さ1.35倍' }, fix: { name: '修理', col: '#5aff8a', desc: '穴がすぐふさがり、たまった水も半分抜ける' } , guard: { name: '鉄壁', col: '#b48cff', desc: BUFF_T + '秒間 受けるダメージ0.6倍' }, sight: { name: '遠眼鏡', col: '#ff7ac8', desc: BUFF_T + '秒間 射程1.3倍' } };
 const AMMO = { bomb: { name: '炸裂弾', col: '#ffae2a', desc: '当たると大爆発（3発）' }, chain: { name: '鎖弾', col: '#c8d4e4', desc: '帆を裂いて相手を遅くする（3発）' }, flame: { name: '火炎弾', col: '#ff4a3a', desc: '当たった船が燃え続ける（3発）' } , grape: { name: '散弾', col: '#c6ff5a', desc: '1門から3発ばらまく（3発）' }, pierce: { name: '穿孔弾', col: '#3aa0ff', desc: '喫水線をえぐって大浸水（3発）' } };
 const AMMO_KEYS = ['bomb', 'chain', 'flame', 'grape', 'pierce'], KIND = { bomb: 1, chain: 2, flame: 3, grape: 4, pierce: 5 };
 const itemInfo = (t) => BUFFS[t] || AMMO[t];
@@ -639,8 +639,12 @@ function applyItem(s, t) {
   for (let k = 0; k < 24; k++) P.sparks.add({ p: p.clone().add(new THREE.Vector3(rnd(-2, 2), rnd(0, 2), rnd(-2, 2))), v: new THREE.Vector3(0, rnd(2, 5), 0), t: 0, life: rnd(0.5, 1), color: C(AMMO[t].col) });
   if (s === me) { sfx.buff(); toast(AMMO[t].name + ' ×3', AMMO[t].col); }
 }
+function bail(s, frac) {   // pump out part of the water already aboard at once (repair buff, boarding win): the HP bar visibly comes back
+  const out = (s.water || 0) * frac; if (out <= 0) return;
+  s.water -= out; if (s === me) { healAcc += Math.min(out, s.sink) / s.sinkAt; healT = Math.max(healT, 1.2); }
+}
 function applyBuff(s, t) {
-  if (t === 'fix') s.repairQ += Math.round(130 * s.size); else s.buffs[t] = BUFF_T;
+  if (t === 'fix') { s.repairQ += Math.round(130 * s.size); bail(s, 0.5); } else s.buffs[t] = BUFF_T;
   const p = new THREE.Vector3(s.x, 1, s.z);
   for (let k = 0; k < 24; k++) P.sparks.add({ p: p.clone().add(new THREE.Vector3(rnd(-2, 2), rnd(0, 2), rnd(-2, 2))), v: new THREE.Vector3(0, rnd(2, 5), 0), t: 0, life: rnd(0.5, 1), color: C(BUFFS[t].col) });
   if (s === me) { sfx.buff(); toast(BUFFS[t].name, BUFFS[t].col); }
@@ -881,8 +885,8 @@ function updateBoard(s, dt) {
     { const bt = battles.get([s.id, o.id].sort().join('|')); if (bt && !bt.done) { bt.done = true; bt.endT = 0; bt.winner = win ? s.id : o.id; } }
     if (s === me) { lastBoard = { win, t: 0.9 }; banner(win ? '乗り込み成功！' : '撃退された…', 1.2); /* short: the fight goes on around you */ }
     if (win) {
-      s.repairQ += Math.round(170 * s.size); const bk = ['fire', 'power', 'wind'][(Math.random() * 3) | 0]; s.buffs[bk] = 18; s.buffs[bk === 'power' ? 'fire' : 'power'] = 18;
-      s.ammo = { t: AMMO_KEYS[(Math.random() * AMMO_KEYS.length) | 0], n: 2 };
+      s.repairQ += Math.round(170 * s.size); bail(s, 0.5); const bk = ['fire', 'power', 'wind'][(Math.random() * 3) | 0]; s.buffs[bk] = 18; s.buffs[bk === 'power' ? 'fire' : 'power'] = 18;
+      if (s.ammo) s.ammo.n += 2; else s.ammo = { t: AMMO_KEYS[(Math.random() * AMMO_KEYS.length) | 0], n: 2 };   // loot adds to the shells already aboard instead of replacing them
       if (s === me) { toast('略奪成功', '#ffd870'); sfx.buff(); popText(new THREE.Vector3(s.x, 4, s.z), '略奪！', '#ffd870'); }
     } else {
       for (let k = 0; k < 5; k++) ownHit(s, Math.floor(s.L * (0.15 + k * 0.17)), s.b.deck + 1, Math.round(s.CZ + rnd(-3, 3)), 2.9, o.id, new THREE.Vector3(0, 0, 1));
@@ -1744,4 +1748,4 @@ function frame() {
   renderer.setRenderTarget(null); renderer.render(postScene, postCam);
 }
 let AUTO = false, PAUSED = false, BOARD_AI = true;   // test hook: let the CPU sail the player's ship
-window.game = { hold: (v) => { START_HOLD = v; }, music: musicState, setBoardAI: (v) => { BOARD_AI = v; }, setHitHook: (f) => { HIT_HOOK = f; }, get world() { return world; }, tune: (o) => { if (o.w != null) HULL_W = o.w; if (o.k != null) FLOOD_K = o.k; if (o.d != null) FLOOD_DMG = o.d; if (o.bf != null) BOARD_FLOOD = o.bf; if (o.cd != null) CALM_DELAY = o.cd; if (o.sr != null) SAFE_R = o.sr; }, bounty: () => { const b = bountyNow(); return b.length ? b : null; }, pause: (v) => { PAUSED = v; }, get battles() { return [...battles.values()].map((b) => ({ t: b.t, done: b.done, line: b.line, sol: Object.values(SOL).reduce((a, v) => a + v.body.items.length, 0) })); }, startCustom: (types) => { mode = 'solo'; isHost = true; net = null; roster = types.map((t, i) => ({ i: i ? 'cpu' + i : 'you', nm: i ? 'CPU' + i : 'あなた', tp: t, c: i, o: i ? '' : 'local' })); startMatch((Math.random() * 1e9) | 0); me = byId('you'); for (const s of ships) { s.own = true; s.cpu = s !== me; } }, setAuto: (v) => { AUTO = v; }, pump: (n) => { for (let i = 0; i < n; i++) { if (net) consume(); update(STEP); if (net && i % 4 === 0) publish(); } }, hostStart: () => hostStart(), enterRoom, get net() { return net; }, get ships() { return ships; }, get me() { return me; }, step: (n) => { for (let i = 0; i < n; i++) update(STEP); }, fire, touch, keys, get state() { return { phase, mode, matchT, ev, items: items.length, n: ships.length, aw: world.aw }; }, startSolo, setEvent: (t) => { ev = { i: ++evSeq, t, x: 0, z: 0, s: matchT, d: t === 'navy' ? 45 : 20, w: 0.5, k: [] }; nextEvT = matchT + 999; if (t === 'navy') spawnNavy(); }, scores, renderer };
+window.game = { hold: (v) => { START_HOLD = v; }, give: (t, s = me) => { if (AMMO[t] || BUFFS[t]) applyItem(s, t); }, music: musicState, setBoardAI: (v) => { BOARD_AI = v; }, setHitHook: (f) => { HIT_HOOK = f; }, get world() { return world; }, tune: (o) => { if (o.w != null) HULL_W = o.w; if (o.k != null) FLOOD_K = o.k; if (o.d != null) FLOOD_DMG = o.d; if (o.bf != null) BOARD_FLOOD = o.bf; if (o.cd != null) CALM_DELAY = o.cd; if (o.sr != null) SAFE_R = o.sr; }, bounty: () => { const b = bountyNow(); return b.length ? b : null; }, pause: (v) => { PAUSED = v; }, get battles() { return [...battles.values()].map((b) => ({ t: b.t, done: b.done, line: b.line, sol: Object.values(SOL).reduce((a, v) => a + v.body.items.length, 0) })); }, startCustom: (types) => { mode = 'solo'; isHost = true; net = null; roster = types.map((t, i) => ({ i: i ? 'cpu' + i : 'you', nm: i ? 'CPU' + i : 'あなた', tp: t, c: i, o: i ? '' : 'local' })); startMatch((Math.random() * 1e9) | 0); me = byId('you'); for (const s of ships) { s.own = true; s.cpu = s !== me; } }, setAuto: (v) => { AUTO = v; }, pump: (n) => { for (let i = 0; i < n; i++) { if (net) consume(); update(STEP); if (net && i % 4 === 0) publish(); } }, hostStart: () => hostStart(), enterRoom, get net() { return net; }, get ships() { return ships; }, get me() { return me; }, step: (n) => { for (let i = 0; i < n; i++) update(STEP); }, fire, touch, keys, get state() { return { phase, mode, matchT, ev, items: items.length, n: ships.length, aw: world.aw }; }, startSolo, setEvent: (t) => { ev = { i: ++evSeq, t, x: 0, z: 0, s: matchT, d: t === 'navy' ? 45 : 20, w: 0.5, k: [] }; nextEvT = matchT + 999; if (t === 'navy') spawnNavy(); }, scores, renderer };
