@@ -4,10 +4,10 @@
 // with the same seeds, so a ship breaks the same way everywhere. Each device sails its own ship(s); the room's
 // creator (the host) also runs the CPUs, the clock, the map seed, the floating buffs and the sea's threats.
 import * as THREE from 'three';
-import { Grid, hash3, rng, meshGrid } from './voxel.js?v=202612141352';
-import { TYPES, TYPE_KEYS, buildShip, SHIP_HEX, WORLD_HEX, CREWS, GLOW_IDS, buildIsland, buildRock, buildTentacle, buildBarrel, buildCrate, VI } from './designs.js?v=202612141352';
-import { sfx, unlockAudio, startMusic, setMusic, musicIsOn, setMood, musicState } from './audio.js?v=202612141352';
-import { Net, getRoom, PeerNet, RelayNet, peerSupported } from './net.js?v=202612141352';
+import { Grid, hash3, rng, meshGrid } from './voxel.js?v=202612141401';
+import { TYPES, TYPE_KEYS, buildShip, SHIP_HEX, WORLD_HEX, CREWS, GLOW_IDS, buildIsland, buildRock, buildTentacle, buildBarrel, buildCrate, VI } from './designs.js?v=202612141401';
+import { sfx, unlockAudio, startMusic, setMusic, musicIsOn, setMood, musicState } from './audio.js?v=202612141401';
+import { Net, getRoom, PeerNet, RelayNet, peerSupported } from './net.js?v=202612141401';
 window.__started = true;
 
 // ------------------------------------------------------------------ tuning
@@ -1220,7 +1220,7 @@ function update(dt) {
 }
 function remoteShip(s, dt) {
   const n = s.net; if (!n) return;
-  const age = Math.min(0.3, (performance.now() - n.at) / 1000), k = Math.min(1, dt * 12);
+  const age = Math.min(0.5, (performance.now() - n.at) / 1000 + (n.lat || 0)), k = Math.min(1, dt * 12);   // time since the data left its owner: since it arrived, plus the link delay
   const tx = n.x + Math.cos(n.h) * n.v * age, tz = n.z - Math.sin(n.h) * n.v * age;
   s.x += (tx - s.x) * k; s.z += (tz - s.z) * k; s.h = wrap(s.h + wrap(n.h - s.h) * k); s.v = n.v; s.turn = n.turn;
   s.roll += (n.roll - s.roll) * k; s.list += (n.list - s.list) * k;
@@ -1498,6 +1498,17 @@ function pingTick(dt) {
   pingT -= dt; if (pingT > 0 || !net || isHost) return; pingT = 1;
   if (net.p2p) net.ping(); else if (!pingOut || performance.now() - pingOut.at > 3000) pingOut = { s: ++pingSeq, at: performance.now() };
 }
+function myRtt() { if (!net || isHost) return 0; const r = net.p2p ? net.rtt : pingRtt; return r == null ? 0 : r; }
+// one-way delay (s) of a remote ship's data, from both ends' pings to the host. Host-owned ships (the host and the CPUs)
+// reach a guest in about half its own ping; a guest's ship reaches the host in half of that guest's ping; between two
+// guests the relay passes data straight across (about a quarter of each ping), the star of direct links goes via the host
+// (half of each). Capped, so a wild reading never flings ships far ahead.
+function linkDelay(senderIsHost, senderRtt) {
+  if (!LAT_COMP || !net) return 0;
+  const mine = myRtt(), d = isHost ? senderRtt / 2 : senderIsHost ? mine / 2 : (senderRtt + mine) / (net.relay ? 4 : 2);
+  return clamp(d / 1000, 0, 0.25);
+}
+let LAT_COMP = true;   // test hook can switch the delay compensation off
 function pingHud() {
   const e = $('ping'), on = mode === 'online' && !!net && (phase === 'play' || phase === 'end'); e.hidden = !on; if (!on) return;
   if (isHost) { e.textContent = 'ホスト'; e.style.color = '#9fb3c8'; return; }
@@ -1515,7 +1526,7 @@ function publish() {
     i: s.id, e: s.ep, s: [r2(s.x), r2(s.z), r2(s.h), r2(s.v), r2(s.sink), r2(s.roll), r2(s.list), s.alive ? 1 : 0, r2(s.turn), Math.round(s.hullFrac() * 1000), flagsOf(s)],
     o: s.ops.slice(-8), vo: s.vols.slice(-2), kc: meta[s.id] ? meta[s.id].kc : {}, bt: s.board ? [s.board.with, s.board.taps] : s.lastTaps && matchT - s.lastTaps.t < 2 ? [s.lastTaps.with, s.lastTaps.taps, s.lastTaps.win ? 1 : 0] : null
   }));
-  const pr = { v: 3, nm: myName || '船長', tp: myType, host: isHost && mode === 'online' ? 1 : 0, rd: myReady ? 1 : 0, pg: pingOut ? pingOut.s : 0, sh: phase === 'play' || phase === 'end' ? sh : [], tk: takenIds.slice(-6) };
+  const pr = { v: 3, nm: myName || '船長', tp: myType, host: isHost && mode === 'online' ? 1 : 0, rd: myReady ? 1 : 0, pg: pingOut ? pingOut.s : 0, rt: isHost ? 0 : Math.round(myRtt()), sh: phase === 'play' || phase === 'end' ? sh : [], tk: takenIds.slice(-6) };
   if (isHost && !net.p2p) { const po = {}; for (const p of net.others()) if (p.presence && p.presence.pg) po[p.peer] = p.presence.pg; pr.po = po; }
   if (isHost) pr.g = { m: matchId, st: phase === 'lobby' ? 'lobby' : phase, seed: world.seed, n: roster.length, mt: r2(matchT), ro: roster, it: hostItems, ev, rk: phase === 'end' ? finalRk || scores().map((r) => [r.id, r.k, r.d]) : null, tw: teamWin, tk: finalTeam, ts: teamSize };
   net.send(pr);
@@ -1537,6 +1548,7 @@ function consume() {
   if (phase !== 'play' && phase !== 'end') return;
   for (const s of ships.slice()) if (!s.own && !roster.some((r) => r.i === s.id)) removeShip(s, true);
   for (const p of others) for (const sh of (p.presence && p.presence.sh) || []) {
+    const lat = linkDelay(p.presence.host === 1, +p.presence.rt || 0);
     if (!roster.some((r) => r.i === sh.i)) continue;
     let s = byId(sh.i);
     if (s && s.own) continue;
@@ -1549,7 +1561,7 @@ function consume() {
       s = n;
     }
     const a = sh.s;
-    s.net = { x: a[0], z: a[1], h: a[2], v: a[3], sink: a[4], roll: a[5], list: a[6], alive: !!a[7], turn: a[8], hf: a[9] / 1000, at: performance.now() };
+    s.net = { x: a[0], z: a[1], h: a[2], v: a[3], sink: a[4], roll: a[5], list: a[6], alive: !!a[7], turn: a[8], hf: a[9] / 1000, at: performance.now(), lat };
     s.fl = a[10] | 0;
     if (a[7]) s.alive = true;
     const ops = (sh.o || []).slice().sort((x, y) => x[0] - y[0]);
@@ -1853,4 +1865,4 @@ function frame() {
   renderer.setRenderTarget(null); renderer.render(postScene, postCam);
 }
 let AUTO = false, PAUSED = false, BOARD_AI = true;   // test hook: let the CPU sail the player's ship
-window.game = { team: (n) => { teamSize = n; }, teamScores, get teamWin() { return teamWin; }, hold: (v) => { START_HOLD = v; }, give: (t, s = me) => { if (AMMO[t] || BUFFS[t]) applyItem(s, t); }, music: musicState, setBoardAI: (v) => { BOARD_AI = v; }, setHitHook: (f) => { HIT_HOOK = f; }, get world() { return world; }, tune: (o) => { if (o.w != null) HULL_W = o.w; if (o.k != null) FLOOD_K = o.k; if (o.d != null) FLOOD_DMG = o.d; if (o.bf != null) BOARD_FLOOD = o.bf; if (o.cd != null) CALM_DELAY = o.cd; if (o.sr != null) SAFE_R = o.sr; }, bounty: () => { const b = bountyNow(); return b.length ? b : null; }, pause: (v) => { PAUSED = v; }, get battles() { return [...battles.values()].map((b) => ({ t: b.t, done: b.done, line: b.line, sol: Object.values(SOL).reduce((a, v) => a + v.body.items.length, 0) })); }, startCustom: (types, tms) => { mode = 'solo'; isHost = true; net = null; roster = types.map((t, i) => ({ i: i ? 'cpu' + i : 'you', nm: i ? 'CPU' + i : 'あなた', tp: t, c: tms ? (tms[i] ? 0 : 1) : i, o: i ? '' : 'local', tm: tms ? tms[i] : undefined })); startMatch((Math.random() * 1e9) | 0); me = byId('you'); for (const s of ships) { s.own = true; s.cpu = s !== me; } }, setAuto: (v) => { AUTO = v; }, pump: (n) => { for (let i = 0; i < n; i++) { if (net) consume(); update(STEP); if (net && i % 4 === 0) publish(); } }, hostStart: () => hostStart(), enterRoom, get net() { return net; }, get ships() { return ships; }, get me() { return me; }, step: (n) => { for (let i = 0; i < n; i++) update(STEP); }, fire, touch, keys, get state() { return { phase, mode, matchT, ev, items: items.length, n: ships.length, aw: world.aw }; }, startSolo, setEvent: (t) => { ev = { i: ++evSeq, t, x: 0, z: 0, s: matchT, d: t === 'navy' ? 45 : 20, w: 0.5, k: [] }; nextEvT = matchT + 999; if (t === 'navy') spawnNavy(); }, scores, renderer };
+window.game = { latComp: (v) => { LAT_COMP = v; }, linkDelay, team: (n) => { teamSize = n; }, teamScores, get teamWin() { return teamWin; }, hold: (v) => { START_HOLD = v; }, give: (t, s = me) => { if (AMMO[t] || BUFFS[t]) applyItem(s, t); }, music: musicState, setBoardAI: (v) => { BOARD_AI = v; }, setHitHook: (f) => { HIT_HOOK = f; }, get world() { return world; }, tune: (o) => { if (o.w != null) HULL_W = o.w; if (o.k != null) FLOOD_K = o.k; if (o.d != null) FLOOD_DMG = o.d; if (o.bf != null) BOARD_FLOOD = o.bf; if (o.cd != null) CALM_DELAY = o.cd; if (o.sr != null) SAFE_R = o.sr; }, bounty: () => { const b = bountyNow(); return b.length ? b : null; }, pause: (v) => { PAUSED = v; }, get battles() { return [...battles.values()].map((b) => ({ t: b.t, done: b.done, line: b.line, sol: Object.values(SOL).reduce((a, v) => a + v.body.items.length, 0) })); }, startCustom: (types, tms) => { mode = 'solo'; isHost = true; net = null; roster = types.map((t, i) => ({ i: i ? 'cpu' + i : 'you', nm: i ? 'CPU' + i : 'あなた', tp: t, c: tms ? (tms[i] ? 0 : 1) : i, o: i ? '' : 'local', tm: tms ? tms[i] : undefined })); startMatch((Math.random() * 1e9) | 0); me = byId('you'); for (const s of ships) { s.own = true; s.cpu = s !== me; } }, setAuto: (v) => { AUTO = v; }, pump: (n) => { for (let i = 0; i < n; i++) { if (net) consume(); update(STEP); if (net && i % 4 === 0) publish(); } }, hostStart: () => hostStart(), enterRoom, get net() { return net; }, get ships() { return ships; }, get me() { return me; }, step: (n) => { for (let i = 0; i < n; i++) update(STEP); }, fire, touch, keys, get state() { return { phase, mode, matchT, ev, items: items.length, n: ships.length, aw: world.aw }; }, startSolo, setEvent: (t) => { ev = { i: ++evSeq, t, x: 0, z: 0, s: matchT, d: t === 'navy' ? 45 : 20, w: 0.5, k: [] }; nextEvT = matchT + 999; if (t === 'navy') spawnNavy(); }, scores, renderer };
