@@ -1493,7 +1493,7 @@ function hud(dt) {
 
 // ------------------------------------------------------------------ online glue
 let sawHost = false, hostGoneT = 0, lobbyT = 0, net = null, hostItems = [], claimed = new Set(), roster = [], matchId = 0, lastSend = 0, gRecv = null, hostPeer = null;
-let myName = '', myType = 'brig', cpuCount = 2, cpuLevel = 1;
+let myName = '', myType = 'brig', cpuCount = 2, cpuLevel = 1, myReady = false;   // myReady: a guest's 準備完了 in the lobby
 try { myName = localStorage.getItem('kp-name') || ''; myType = localStorage.getItem('kp-type') || 'brig'; } catch (e) { /* storage may be off */ }
 if (!TYPES[myType]) myType = 'brig';
 function publish() {
@@ -1502,7 +1502,7 @@ function publish() {
     i: s.id, e: s.ep, s: [r2(s.x), r2(s.z), r2(s.h), r2(s.v), r2(s.sink), r2(s.roll), r2(s.list), s.alive ? 1 : 0, r2(s.turn), Math.round(s.hullFrac() * 1000), flagsOf(s)],
     o: s.ops.slice(-8), vo: s.vols.slice(-2), kc: meta[s.id] ? meta[s.id].kc : {}, bt: s.board ? [s.board.with, s.board.taps] : s.lastTaps && matchT - s.lastTaps.t < 2 ? [s.lastTaps.with, s.lastTaps.taps, s.lastTaps.win ? 1 : 0] : null
   }));
-  const pr = { v: 3, nm: myName || '船長', tp: myType, host: isHost && mode === 'online' ? 1 : 0, sh: phase === 'play' || phase === 'end' ? sh : [], tk: takenIds.slice(-6) };
+  const pr = { v: 3, nm: myName || '船長', tp: myType, host: isHost && mode === 'online' ? 1 : 0, rd: myReady ? 1 : 0, sh: phase === 'play' || phase === 'end' ? sh : [], tk: takenIds.slice(-6) };
   if (isHost) pr.g = { m: matchId, st: phase === 'lobby' ? 'lobby' : phase, seed: world.seed, n: roster.length, mt: r2(matchT), ro: roster, it: hostItems, ev, rk: phase === 'end' ? finalRk || scores().map((r) => [r.id, r.k, r.d]) : null, tw: teamWin, tk: finalTeam, ts: teamSize };
   net.send(pr);
 }
@@ -1556,7 +1556,7 @@ function guestGame(g) {
     if (g.ev && (!ev || ev.i !== g.ev.i || ev.k.length !== g.ev.k.length)) ev = g.ev;
     if (g.st === 'end') { if (typeof g.tw === 'number') teamWin = g.tw; if (Array.isArray(g.tk)) finalTeam = g.tk; endSequence(g.rk); }
   }
-  if (g.st === 'lobby' && phase === 'end') { phase = 'lobby'; clearMatch(); buildWorld((Math.random() * 1e9) | 0, 2); showcase(); show('p-lobby'); }
+  if (g.st === 'lobby' && phase === 'end') { myReady = false; phase = 'lobby'; clearMatch(); buildWorld((Math.random() * 1e9) | 0, 2); showcase(); show('p-lobby'); }
 }
 
 // ------------------------------------------------------------------ game flow
@@ -1701,18 +1701,24 @@ function renderShipCards(el) {
 function setLobbyNote(t) { $('lobby-note').textContent = t; }
 function renderLobby(others) {
   const list = $('lobby-list'); list.textContent = '';
-  const people = [{ nm: myName || '船長', tp: myType, host: isHost, me: true }].concat(others.filter((p) => p.presence && p.presence.v === 3).map((p) => ({ nm: String(p.presence.nm || '船長').slice(0, 10), tp: TYPES[p.presence.tp] ? p.presence.tp : 'brig', host: p.presence.host === 1 })));
-  people.slice(0, MAX_SHIPS).forEach((p, i) => { const row = document.createElement('div'); row.textContent = (p.host ? '★ ' : '・') + p.nm + '　' + TYPES[p.tp].name + (p.me ? '（あなた）' : ''); row.style.color = CREWS[i % 6].css; list.appendChild(row); });
-  const humans = Math.min(MAX_SHIPS, people.length);
+  const people = [{ nm: myName || '船長', tp: myType, host: isHost, me: true, rd: isHost || myReady }].concat(others.filter((p) => p.presence && p.presence.v === 3).map((p) => ({ nm: String(p.presence.nm || '船長').slice(0, 10), tp: TYPES[p.presence.tp] ? p.presence.tp : 'brig', host: p.presence.host === 1, rd: p.presence.host === 1 || p.presence.rd === 1 })));
+  people.slice(0, MAX_SHIPS).forEach((p, i) => {
+    const row = document.createElement('div'); row.className = 'lp';
+    const n = document.createElement('span'); n.textContent = (p.host ? '★ ' : '・') + p.nm + '　' + TYPES[p.tp].name + (p.me ? '（あなた）' : ''); n.style.color = CREWS[i % 6].css;
+    const r = document.createElement('b'); r.className = 'rd' + (p.rd ? ' ok' : ''); r.textContent = p.host ? 'ホスト' : p.rd ? '準備完了' : '準備中…';
+    row.append(n, r); list.appendChild(row);
+  });
+  const humans = Math.min(MAX_SHIPS, people.length), waiting = people.slice(0, MAX_SHIPS).filter((p) => !p.rd).length;
   if (isHost && teamSize && humans > teamSize * 2) { teamSize = 3; renderTm(); }   // too many captains for 2 vs 2
   const cpus = lobbyCpus(humans), ts = teamSize;
   $('lobby-cpu').textContent = cpus;
   $('lcpu-minus').style.visibility = $('lcpu-plus').style.visibility = ts ? 'hidden' : '';
   for (const b of document.querySelectorAll('#lobby-host .tmsel button')) b.disabled = +b.dataset.tm === 2 && humans > 4;
-  $('b-sail').disabled = humans + cpus < 2;
+  $('b-sail').disabled = humans + cpus < 2 || waiting > 0;
+  if (isHost) setLobbyNote(waiting ? '全員の準備完了を待っています（あと' + waiting + '人）' : '');
   $('lobby-host').hidden = !isHost; $('lobby-guest').hidden = isHost;
   $('lobby-size').textContent = ts ? ts + '対' + ts : (humans + cpus) + ' SHIPS';
-  if (!isHost) { const h = others.find((p) => p.presence && p.presence.host === 1), g = h && h.presence.g, gt = g && g.ts; $('lobby-guest').textContent = gt ? 'ルール：チーム戦 ' + gt + '対' + gt + '（チームは出航時に決まる）' : 'ルール：個人戦'; }
+  if (!isHost) { $('b-ready').textContent = myReady ? '準備完了を取り消す' : '準備完了'; $('b-ready').classList.toggle('ghost', myReady); const h = others.find((p) => p.presence && p.presence.host === 1), g = h && h.presence.g, gt = g && g.ts; setLobbyNote(!h ? 'ホスト待ち' : g && g.st !== 'lobby' ? '試合中。次の試合から参加できます' : myReady ? '準備完了！ ホストの出航を待っています' : '船を選んだら「準備完了」を押してね'); $('lobby-rule').textContent = gt ? 'ルール：チーム戦 ' + gt + '対' + gt + '（チームは出航時に決まる）' : 'ルール：個人戦'; }
 }
 // CPUs in an online match: free-for-all up to 3; a team battle fills every empty seat so both sides are even
 function lobbyCpus(humans) { return teamSize ? Math.max(0, teamSize * 2 - humans) : Math.min(cpuCount, MAX_SHIPS - humans, 3); }
@@ -1736,7 +1742,7 @@ async function enterRoom(code, host) {
   $('online-note').textContent = '';
   try {
     net = room ? new Net(room) : new PeerNet(); await net.join(code, host);
-    mode = 'online'; isHost = host; phase = 'lobby'; matchId = 0; sawHost = false; hostGoneT = 0;
+    mode = 'online'; isHost = host; phase = 'lobby'; matchId = 0; sawHost = false; hostGoneT = 0; myReady = false;
     $('lobby-code').textContent = code; setLobbyNote(host ? '' : 'ホスト待ち');
     show('p-lobby'); renderLobby([]);
   } catch (e) {
@@ -1760,6 +1766,7 @@ $('i-name').addEventListener('input', (e) => { myName = e.target.value.slice(0, 
 $('lcpu-minus').onclick = () => { cpuCount = Math.max(0, cpuCount - 1); renderLobby(net ? net.others() : []); };
 $('lcpu-plus').onclick = () => { cpuCount = Math.min(3, cpuCount + 1); renderLobby(net ? net.others() : []); };
 $('b-sail').onclick = () => { sfx.click(); hostStart(); };
+$('b-ready').onclick = () => { sfx.click(); myReady = !myReady; renderLobby(net ? net.others() : []); if (net) publish(); };
 $('b-lobby-leave').onclick = () => leaveToMenu();
 $('b-again').onclick = () => {
   sfx.click();
