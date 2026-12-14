@@ -353,7 +353,12 @@ function shipColor(type, crew, id) {
 }
 let ships = [], me = null;                 // me: the ship this device's player sails
 const byId = (id) => ships.find((s) => s.id === id);
-const meta = {};                            // per ship id, across respawns: name, crew, type, kills-by tally
+const meta = {};                            // per ship id, across respawns: name, crew, type, team, kills-by tally
+// team battle (solo only): teamSize 0 = free-for-all, 2 = 2 vs 2, 3 = 3 vs 3. Team 0 is always the player's side.
+let teamSize = 0, teamOn = false;
+const teamOf = (s) => { const m = meta[s.id]; return m && m.team != null ? m.team : null; };
+const ally = (a, b) => { const t = teamOf(a); return t != null && t === teamOf(b); };
+const foeOk = (s, o) => o !== s && o.alive && !(s.npc && o.npc) && !ally(s, o);   // the navy patrol does not fight itself, teammates never fight
 class Ship {
   constructor(o) {
     Object.assign(this, { id: o.id, type: o.type, crew: o.crew, name: o.name, own: o.own, cpu: !!o.cpu, npc: !!o.npc, ep: o.ep || 0 });
@@ -537,7 +542,7 @@ function fire(s, side, kind = 0) {
   s.rl[k] = s.st.reload * (s.buffs.fire > 0 ? 0.5 : 1);
   const n = s.right().multiplyScalar(side);
   let foe = null, best = 1e9;
-  for (const o of ships) if (o !== s && o.alive && !(s.npc && o.npc)) { const dx = o.x - s.x, dz = o.z - s.z, d = Math.hypot(dx, dz); const inArc = (dx * n.x + dz * n.z) / d > 0.25; const score = d + (inArc ? 0 : 100); if (d < rangeOf(s) * 1.1 && score < best) { best = score; foe = o; } }
+  for (const o of ships) if (foeOk(s, o)) { const dx = o.x - s.x, dz = o.z - s.z, d = Math.hypot(dx, dz); const inArc = (dx * n.x + dz * n.z) / d > 0.25; const score = d + (inArc ? 0 : 100); if (d < rangeOf(s) * 1.1 && score < best) { best = score; foe = o; } }
   let tx = null, ty = 0, tz = 0, fvx = 0, fvz = 0;
   if (foe) {
     const d = Math.hypot(foe.x - s.x, foe.z - s.z), R = rangeOf(s), BS = ballSpeedOf(s.st) * Math.sqrt(R / s.st.range), fv = foe.fwd().multiplyScalar(foe.v);
@@ -563,7 +568,7 @@ function fireAuto(s, kind = 0) {
   const R = rangeOf(s) * 1.1, r = s.right(), sideOf = (o) => ((o.x - s.x) * r.x + (o.z - s.z) * r.z >= 0 ? 1 : -1);
   let foe = null, best = 1e9; const inRange = { '1': false, '-1': false };
   for (const o of ships) {
-    if (o === s || !o.alive || (s.npc && o.npc)) continue;   // the navy patrol does not fight itself
+    if (!foeOk(s, o)) continue;
     const d = Math.hypot(o.x - s.x, o.z - s.z), rel = wrap(Math.atan2(-(o.z - s.z), o.x - s.x) - s.h);
     const off = Math.abs(Math.abs(rel) - Math.PI / 2);               // 0 = square on the beam
     if (d < R && off < 1.15) inRange[sideOf(o)] = true;
@@ -781,7 +786,7 @@ function updateEvents(dt) {
 }
 
 // ------------------------------------------------------------------ boarding: side by side and slow -> grapple, mash to win
-function pairOk(s, o) { return o !== s && o.alive && !(s.boardCd[o.id] > matchT); }
+function pairOk(s, o) { return o !== s && o.alive && !ally(s, o) && !(s.boardCd[o.id] > matchT); }
 const boardMult = (s) => (s.st.board || 1) * (s.board && s.board.init ? 1.2 : 1);
 const BOARD_T = 2.6;   // seconds of mashing in a boarding fight
 const BOARD_REST = 5;   // seconds after any boarding before that ship can be grappled again (stops chain boardings in a crowd)
@@ -953,7 +958,7 @@ function aiInput(s, dt) {
   const LV = s.npc ? CPU_LV[1] : CPU_LV[cpuLevel];
   let best = 1e9;
   if (bCacheT !== matchT) { bCacheT = matchT; bCache = bountyNow(); }   // once per frame, shared by every CPU
-  for (const x of ships) if (x !== s && x.alive && !(s.npc && x.npc)) {
+  for (const x of ships) if (foeOk(s, x)) {
     const d = Math.hypot(x.x - s.x, x.z - s.z), hurt = 1 - x.hp();
     const score = d * (LV.hunt ? 1 - Math.min(0.6, hurt * 0.8) : 1) * (bCache.includes(x.id) && !s.npc && !bCache.includes(s.id) ? 0.55 : 1);   // strong CPUs go for the ship that is already sinking; every CPU prefers the bounty
     if (score < best) { best = score; fd = d; foe = x; }
@@ -1043,7 +1048,8 @@ function collide(s) {
 }
 function spawnPoint(id) {
   let best = world.spawns[0], bs = -1;
-  for (const sp of world.spawns) { let m = 1e9; for (const o of ships) if (o.alive && o.id !== id) m = Math.min(m, Math.hypot(o.x - sp.x, o.z - sp.z)); if (m > bs) { bs = m; best = sp; } }
+  const tm = meta[id] && meta[id].team != null ? meta[id].team : null;   // in a team battle only enemies count
+  for (const sp of world.spawns) { let m = 1e9; for (const o of ships) if (o.alive && o.id !== id && !(tm != null && teamOf(o) === tm)) m = Math.min(m, Math.hypot(o.x - sp.x, o.z - sp.z)); if (m > bs) { bs = m; best = sp; } }
   return best;
 }
 function die(s) {
@@ -1235,7 +1241,7 @@ function updateBalls(dt) {
       for (let k = 0; k < 3 && !b.dead; k++) {
         b.p.addScaledVector(b.v, dt / 3); b.v.y -= G * dt / 3;
         for (const s of ships) {
-          if (s.id === b.owner || !s.alive || (s.npc && b.ship && b.ship.npc) || Math.hypot(b.p.x - s.x, b.p.z - s.z) > s.half + 2) continue;
+          if (s.id === b.owner || !s.alive || (s.npc && b.ship && b.ship.npc) || (b.ship && ally(s, b.ship)) || Math.hypot(b.p.x - s.x, b.p.z - s.z) > s.half + 2) continue;
           const lp = s.local(b.p), [vx, vy, vz] = s.toVox(lp), g = s.grid;
           if (g.get(vx, vy, vz) || g.get(vx + 1, vy, vz) || g.get(vx - 1, vy, vz) || g.get(vx, vy, vz + 1) || g.get(vx, vy, vz - 1) || g.get(vx, vy + 1, vz)) {
             b.dead = true; if (HIT_HOOK) HIT_HOOK(b.owner, s.id);
@@ -1407,7 +1413,7 @@ function feed(t) { const e = document.createElement('div'); e.textContent = t; $
 // out from the same synced kill table, so no extra network data is needed.
 let bountyIds = [], bountyKey = '', bCache = [], bCacheT = -1;
 function bountyNow() {
-  if (phase !== 'play') return [];
+  if (phase !== 'play' || teamOn) return [];   // no bounties in a team battle
   const sc = scores();
   if (sc.length >= 2 && sc[0].k >= 3 && sc[0].k >= sc[1].k + 3) return [sc[0].id];
   if (sc.length >= 3 && sc[1].k >= 3 && sc[1].k >= sc[2].k + 3) return [sc[0].id, sc[1].id];
@@ -1428,8 +1434,15 @@ function scores() {
   for (const id in meta) for (const k in meta[id].kc) if (k in sc) sc[k] += meta[id].kc[k];
   // ties: fewer times sunk ranks higher; still tied = shared rank
   const deaths = (id) => { const sh = ships.find((x) => x.id === id); return sh ? sh.ep + (sh.alive ? 0 : 1) : 0; };
-  return Object.keys(meta).filter((id) => !meta[id].npc).map((id) => ({ id, name: meta[id].name, crew: meta[id].crew, k: sc[id], d: deaths(id) })).sort((a, b) => b.k - a.k || a.d - b.d);
+  return Object.keys(meta).filter((id) => !meta[id].npc).map((id) => ({ id, name: meta[id].name, crew: meta[id].crew, tm: meta[id].team, k: sc[id], d: deaths(id) })).sort((a, b) => b.k - a.k || a.d - b.d);
 }
+// team totals, the player's team first: [{ tm, k, d }]
+function teamScores() {
+  const t = [{ tm: 0, k: 0, d: 0 }, { tm: 1, k: 0, d: 0 }];
+  for (const r of scores()) if (r.tm === 0 || r.tm === 1) { t[r.tm].k += r.k; t[r.tm].d += r.d; }
+  return t;
+}
+const TEAM_NAME = ['味方', '敵'];
 function hud(dt) {
   if (toastT > 0) { toastT -= dt; if (toastT <= 0) $('toast').style.opacity = 0; }
   if (bannerT > 0) { bannerT -= dt; if (bannerT <= 0) { $('banner').style.opacity = 0; $('banner').classList.remove('on'); } }
@@ -1463,7 +1476,8 @@ function hud(dt) {
   $('timer').textContent = Math.floor(left / 60) + ':' + String(Math.floor(left % 60)).padStart(2, '0');
   const sc = scores(), sk = sc.map((r) => r.id + r.name + r.crew + ':' + r.k + '/' + r.d).join() + (me ? me.id : '');
   const sb = $('board'); if (sk !== hudBoardKey) { hudBoardKey = sk; sb.textContent = ''; } else sc.length = 0;   // rebuilt only when the ranking changes
-  sc.forEach((r, i) => { const row = document.createElement('div'); const rk = document.createElement('b'); rk.className = 'rk num'; rk.textContent = i + 1; const dot = document.createElement('i'); dot.className = 'dot'; dot.style.background = CREWS[r.crew].css; const n = document.createElement('span'); n.textContent = r.name; n.style.color = CREWS[r.crew].css; const k = document.createElement('b'); k.className = 'num'; k.textContent = r.k; row.append(rk, dot, n, k); if (me && r.id === me.id) row.className = 'you'; sb.appendChild(row); });
+  if (teamOn && sc.length) { const ts = teamScores(); const row = document.createElement('div'); row.className = 'teams'; ts.forEach((t, j) => { const n = document.createElement('span'); n.textContent = TEAM_NAME[j] + ' ' + t.k; n.style.color = CREWS[j === 0 ? 1 : 0].css; row.appendChild(n); if (!j) { const v = document.createElement('i'); v.textContent = '－'; row.appendChild(v); } }); sb.appendChild(row); }
+  sc.forEach((r, i) => { const row = document.createElement('div'); const rk = document.createElement('b'); rk.className = 'rk num'; rk.textContent = teamOn ? TEAM_NAME[r.tm][0] : i + 1; const dot = document.createElement('i'); dot.className = 'dot'; dot.style.background = CREWS[r.crew].css; const n = document.createElement('span'); n.textContent = r.name; n.style.color = CREWS[r.crew].css; const k = document.createElement('b'); k.className = 'num'; k.textContent = r.k; row.append(rk, dot, n, k); if (me && r.id === me.id) row.className = 'you'; sb.appendChild(row); });
   const b = s.board;
   $('boardbox').style.display = (b || lastBoard) && phase === 'play' ? 'block' : 'none';
   if (!b && lastBoard) {
@@ -1555,9 +1569,10 @@ function clearMatch() {
 }
 function startMatch(seed) {
   clearMatch();
+  teamOn = roster.some((r) => r.tm != null);
   buildWorld(seed, roster.length);
   roster.forEach((r, i) => {
-    meta[r.i] = { name: r.nm, crew: r.c, type: r.tp, kc: {}, npc: !!r.npc };
+    meta[r.i] = { name: r.nm, crew: r.c, type: r.tp, kc: {}, npc: !!r.npc, team: r.tm != null ? r.tm : null };
     const own = mode === 'solo' || (r.o ? r.o === net.me : isHost);
     const sp = world.spawns[i % world.spawns.length];
     const s = new Ship({ id: r.i, type: r.tp, crew: r.c, name: r.nm, own, cpu: !r.o, ep: 0, x: sp.x, z: sp.z, h: sp.h });
@@ -1572,7 +1587,16 @@ function startMatch(seed) {
 }
 let endT = 0, winnerId = null, fwT = 0, moodT = 0;
 let healAcc = 0, healT = 0, healPopT = 0;   // HUD feedback for repairs on my ship
-function endMatch() { endSequence(scores().map((r) => [r.id, r.k, r.d])); }
+function endMatch() {
+  const sc = scores();
+  if (teamOn) {   // the winning team's ships first, each team by kills
+    const t = teamScores(), hp = [0, 1].map((j) => ships.reduce((a, x) => a + (x.alive && teamOf(x) === j ? x.hp() : 0), 0));   // last tie-break: the hull left afloat
+    const wt = t[0].k > t[1].k ? 0 : t[1].k > t[0].k ? 1 : t[0].d < t[1].d ? 0 : t[1].d < t[0].d ? 1 : hp[0] > hp[1] + 0.05 ? 0 : hp[1] > hp[0] + 0.05 ? 1 : -1;
+    teamWin = wt; sc.sort((a, b) => (b.tm === wt) - (a.tm === wt) || a.tm - b.tm || b.k - a.k || a.d - b.d);
+  }
+  endSequence(sc.map((r) => [r.id, r.k, r.d]));
+}
+let teamWin = -1;   // team battle result: 0 = the player's team, 1 = the enemy, -1 = a draw
 function endSequence(rk) {
   if (phase === 'end') return;
   phase = 'end'; endT = 0; winnerId = rk && rk[0] ? rk[0][0] : null;
@@ -1593,17 +1617,24 @@ function endFx(dt) {
 }
 function showResults(rk) {
   const list = $('results'); list.textContent = '';
+  if (teamOn) {
+    const ts = teamScores(), row = document.createElement('div'); row.className = 'rin teams';
+    ts.forEach((t, j) => { const n = document.createElement('b'); n.className = 'num'; n.textContent = TEAM_NAME[j] + '  ' + t.k; n.style.color = CREWS[j === 0 ? 1 : 0].css; row.appendChild(n); if (!j) { const v = document.createElement('span'); v.textContent = 'VS'; row.appendChild(v); } });
+    list.appendChild(row);
+  }
   (rk || []).forEach(([id, k, d], i) => {
     const m = meta[id]; if (!m) return;
     let place = i; while (place > 0 && rk[place - 1][1] === k && (rk[place - 1][2] || 0) === (d || 0)) place--;   // a full tie shares the place
+    if (teamOn) place = m.team === teamWin && i === 0 ? 0 : 9;   // team battle: a crown for the best of the winners only
     const row = document.createElement('div'); row.className = 'rin' + (me && id === me.id ? ' you' : ''); row.style.animationDelay = (i * 0.12) + 's';
-    const rk2 = document.createElement('b'); rk2.className = 'num rk'; rk2.textContent = place + 1; if (place === 0) rk2.innerHTML = pixArt(CROWN, CROWN_PAL);
+    const rk2 = document.createElement('b'); rk2.className = 'num rk'; rk2.textContent = teamOn ? TEAM_NAME[m.team][0] : place + 1; if (teamOn) rk2.style.color = CREWS[m.team ? 0 : 1].css; if (place === 0) rk2.innerHTML = pixArt(CROWN, CROWN_PAL);
     const a = document.createElement('span'); a.textContent = m.name + '　' + TYPES[m.type].name; a.style.color = CREWS[m.crew].css;
     const b = document.createElement('b'); b.className = 'num'; b.textContent = k; if (d != null) { const dd = document.createElement('small'); dd.className = 'dth'; dd.textContent = '沈' + d; b.append(dd); } row.append(rk2, a, b); list.appendChild(row);
   });
   const mine = me && (rk || []).find((r) => r[0] === me.id), top = rk && rk[0];
-  $('end-title').textContent = mine && top && mine[1] === top[1] && (mine[2] || 0) === (top[2] || 0) ? '勝利' : '試合終了';
-  if (mine) { const better = rk.filter((r) => r[1] > mine[1] || (r[1] === mine[1] && (r[2] || 0) < (mine[2] || 0))).length; sfx.result(better, rk.length); }   // a full tie shares the place
+  $('end-title').textContent = teamOn ? (teamWin === 0 ? '勝利' : teamWin === 1 ? '敗北' : '引き分け') : mine && top && mine[1] === top[1] && (mine[2] || 0) === (top[2] || 0) ? '勝利' : '試合終了';
+  if (teamOn) sfx.result(teamWin === 0 ? 0 : teamWin === 1 ? rk.length - 1 : 1, rk.length);
+  else if (mine) { const better = rk.filter((r) => r[1] > mine[1] || (r[1] === mine[1] && (r[2] || 0) < (mine[2] || 0))).length; sfx.result(better, rk.length); }   // a full tie shares the place
   $('b-again').style.display = isHost ? '' : 'none';
   $('end-note').textContent = isHost ? '' : 'ホスト待ち';
   show('p-end');
@@ -1612,15 +1643,20 @@ let lastCpuTypes = null;
 function startSolo() {
   mode = 'solo'; isHost = true; net = null;
   // the CPU crews pick different ships every match (and not the very same line-up as last time when there is a choice)
-  const others = TYPE_KEYS.filter((t) => t !== myType);
+  const others = TYPE_KEYS.filter((t) => t !== myType), nCpu = teamSize ? teamSize * 2 - 1 : cpuCount;
   let pick = [], tries = 0;
   do {
     const bag = others.slice().sort(() => Math.random() - 0.5);
-    pick = Array.from({ length: cpuCount }, (_, k) => k < bag.length ? bag[k] : TYPE_KEYS[(Math.random() * TYPE_KEYS.length) | 0]);
-  } while (++tries < 12 && lastCpuTypes && pick.slice().sort().join() === lastCpuTypes.slice().sort().join() && cpuCount < others.length);
+    pick = Array.from({ length: nCpu }, (_, k) => k < bag.length ? bag[k] : TYPE_KEYS[(Math.random() * TYPE_KEYS.length) | 0]);
+  } while (++tries < 12 && lastCpuTypes && pick.slice().sort().join() === lastCpuTypes.slice().sort().join() && nCpu < others.length);
   lastCpuTypes = pick;
-  roster = [{ i: 'you', nm: myName || 'あなた', tp: myType, c: 0, o: 'local' }];
-  for (let k = 0; k < cpuCount; k++) roster.push({ i: 'cpu' + (k + 1), nm: 'CPU' + (k + 1), tp: pick[k], c: k + 1, o: '' });
+  if (teamSize) {   // team battle: blue = the player's team, red = the enemy; teammates start side by side
+    roster = [{ i: 'you', nm: myName || 'あなた', tp: myType, c: 1, o: 'local', tm: 0 }];
+    for (let k = 0; k < nCpu; k++) { const tm = k < teamSize - 1 ? 0 : 1, no = tm ? k - teamSize + 2 : k + 1; roster.push({ i: 'cpu' + (k + 1), nm: (tm ? '敵' : '味方') + no, tp: pick[k], c: tm ? 0 : 1, o: '', tm }); }
+  } else {
+    roster = [{ i: 'you', nm: myName || 'あなた', tp: myType, c: 0, o: 'local' }];
+    for (let k = 0; k < nCpu; k++) roster.push({ i: 'cpu' + (k + 1), nm: 'CPU' + (k + 1), tp: pick[k], c: k + 1, o: '' });
+  }
   roster[0].o = 'local';
   startMatch((Math.random() * 1e9) | 0);
   for (const r of roster) if (r.o === 'local') { me = byId(r.i); }
@@ -1722,10 +1758,16 @@ makePreviews();
 function renderLv() { for (const b of document.querySelectorAll('.lvsel button')) b.classList.toggle('on', +b.dataset.lv === cpuLevel); }
 for (const b of document.querySelectorAll('.lvsel button')) b.onclick = () => { sfx.click(); cpuLevel = +b.dataset.lv; renderLv(); };
 renderLv();
+function renderTm() {
+  for (const b of document.querySelectorAll('.tmsel button')) b.classList.toggle('on', +b.dataset.tm === teamSize);
+  $('cpu-n').textContent = teamSize ? teamSize * 2 - 1 : cpuCount;
+  $('cpu-minus').style.visibility = $('cpu-plus').style.visibility = teamSize ? 'hidden' : '';
+}
+for (const b of document.querySelectorAll('.tmsel button')) b.onclick = () => { sfx.click(); teamSize = +b.dataset.tm; renderTm(); };
 for (const el of document.querySelectorAll('.mi')) el.innerHTML = pixArt(MENU_ICONS[el.dataset.ic], MENU_PAL);
 $('sp-pips').innerHTML = '<i></i><i></i><i></i>';
 renderShipCards($('lobby-cards'));
-$('cpu-n').textContent = cpuCount;
+renderTm();
 
 // ------------------------------------------------------------------ main loop
 buildWorld((Math.random() * 1e9) | 0, 2); showcase(); show('p-title');
@@ -1763,4 +1805,4 @@ function frame() {
   renderer.setRenderTarget(null); renderer.render(postScene, postCam);
 }
 let AUTO = false, PAUSED = false, BOARD_AI = true;   // test hook: let the CPU sail the player's ship
-window.game = { hold: (v) => { START_HOLD = v; }, give: (t, s = me) => { if (AMMO[t] || BUFFS[t]) applyItem(s, t); }, music: musicState, setBoardAI: (v) => { BOARD_AI = v; }, setHitHook: (f) => { HIT_HOOK = f; }, get world() { return world; }, tune: (o) => { if (o.w != null) HULL_W = o.w; if (o.k != null) FLOOD_K = o.k; if (o.d != null) FLOOD_DMG = o.d; if (o.bf != null) BOARD_FLOOD = o.bf; if (o.cd != null) CALM_DELAY = o.cd; if (o.sr != null) SAFE_R = o.sr; }, bounty: () => { const b = bountyNow(); return b.length ? b : null; }, pause: (v) => { PAUSED = v; }, get battles() { return [...battles.values()].map((b) => ({ t: b.t, done: b.done, line: b.line, sol: Object.values(SOL).reduce((a, v) => a + v.body.items.length, 0) })); }, startCustom: (types) => { mode = 'solo'; isHost = true; net = null; roster = types.map((t, i) => ({ i: i ? 'cpu' + i : 'you', nm: i ? 'CPU' + i : 'あなた', tp: t, c: i, o: i ? '' : 'local' })); startMatch((Math.random() * 1e9) | 0); me = byId('you'); for (const s of ships) { s.own = true; s.cpu = s !== me; } }, setAuto: (v) => { AUTO = v; }, pump: (n) => { for (let i = 0; i < n; i++) { if (net) consume(); update(STEP); if (net && i % 4 === 0) publish(); } }, hostStart: () => hostStart(), enterRoom, get net() { return net; }, get ships() { return ships; }, get me() { return me; }, step: (n) => { for (let i = 0; i < n; i++) update(STEP); }, fire, touch, keys, get state() { return { phase, mode, matchT, ev, items: items.length, n: ships.length, aw: world.aw }; }, startSolo, setEvent: (t) => { ev = { i: ++evSeq, t, x: 0, z: 0, s: matchT, d: t === 'navy' ? 45 : 20, w: 0.5, k: [] }; nextEvT = matchT + 999; if (t === 'navy') spawnNavy(); }, scores, renderer };
+window.game = { team: (n) => { teamSize = n; }, teamScores, get teamWin() { return teamWin; }, hold: (v) => { START_HOLD = v; }, give: (t, s = me) => { if (AMMO[t] || BUFFS[t]) applyItem(s, t); }, music: musicState, setBoardAI: (v) => { BOARD_AI = v; }, setHitHook: (f) => { HIT_HOOK = f; }, get world() { return world; }, tune: (o) => { if (o.w != null) HULL_W = o.w; if (o.k != null) FLOOD_K = o.k; if (o.d != null) FLOOD_DMG = o.d; if (o.bf != null) BOARD_FLOOD = o.bf; if (o.cd != null) CALM_DELAY = o.cd; if (o.sr != null) SAFE_R = o.sr; }, bounty: () => { const b = bountyNow(); return b.length ? b : null; }, pause: (v) => { PAUSED = v; }, get battles() { return [...battles.values()].map((b) => ({ t: b.t, done: b.done, line: b.line, sol: Object.values(SOL).reduce((a, v) => a + v.body.items.length, 0) })); }, startCustom: (types, tms) => { mode = 'solo'; isHost = true; net = null; roster = types.map((t, i) => ({ i: i ? 'cpu' + i : 'you', nm: i ? 'CPU' + i : 'あなた', tp: t, c: tms ? (tms[i] ? 0 : 1) : i, o: i ? '' : 'local', tm: tms ? tms[i] : undefined })); startMatch((Math.random() * 1e9) | 0); me = byId('you'); for (const s of ships) { s.own = true; s.cpu = s !== me; } }, setAuto: (v) => { AUTO = v; }, pump: (n) => { for (let i = 0; i < n; i++) { if (net) consume(); update(STEP); if (net && i % 4 === 0) publish(); } }, hostStart: () => hostStart(), enterRoom, get net() { return net; }, get ships() { return ships; }, get me() { return me; }, step: (n) => { for (let i = 0; i < n; i++) update(STEP); }, fire, touch, keys, get state() { return { phase, mode, matchT, ev, items: items.length, n: ships.length, aw: world.aw }; }, startSolo, setEvent: (t) => { ev = { i: ++evSeq, t, x: 0, z: 0, s: matchT, d: t === 'navy' ? 45 : 20, w: 0.5, k: [] }; nextEvT = matchT + 999; if (t === 'navy') spawnNavy(); }, scores, renderer };
