@@ -4,10 +4,10 @@
 // with the same seeds, so a ship breaks the same way everywhere. Each device sails its own ship(s); the room's
 // creator (the host) also runs the CPUs, the clock, the map seed, the floating buffs and the sea's threats.
 import * as THREE from 'three';
-import { Grid, hash3, rng, meshGrid } from './voxel.js?v=202612141700';
-import { TYPES, TYPE_KEYS, buildShip, SHIP_HEX, WORLD_HEX, CREWS, GLOW_IDS, buildIsland, buildRock, buildTentacle, buildBarrel, buildCrate, VI } from './designs.js?v=202612141700';
-import { sfx, unlockAudio, startMusic, setMusic, musicIsOn, setMood, musicState } from './audio.js?v=202612141700';
-import { Net, getRoom, PeerNet, RelayNet, peerSupported, RECONNECT_T } from './net.js?v=202612141700';
+import { Grid, hash3, rng, meshGrid } from './voxel.js?v=202612141820';
+import { TYPES, TYPE_KEYS, buildShip, SHIP_HEX, WORLD_HEX, CREWS, GLOW_IDS, buildIsland, buildRock, buildTentacle, buildBarrel, buildCrate, VI } from './designs.js?v=202612141820';
+import { sfx, unlockAudio, startMusic, setMusic, musicIsOn, setMood, musicState } from './audio.js?v=202612141820';
+import { Net, getRoom, PeerNet, RelayNet, peerSupported, RECONNECT_T } from './net.js?v=202612141820';
 window.__started = true;
 
 // ------------------------------------------------------------------ tuning
@@ -1770,27 +1770,33 @@ function renderShipCards(el) {
     el.appendChild(card);
   }
 }
-function setLobbyNote(t) { $('lobby-note').textContent = t; }
+// the lobby is redrawn a few times a second: touch the page only where something changed, so a finger scrolling the
+// ship cards on a phone is not jolted by layout work that changes nothing
+const setText = (el, t) => { if (el.textContent !== t) el.textContent = t; };
+const setHidden = (el, h) => { if (el.hidden !== h) el.hidden = h; };
+function setLobbyNote(t) { setText($('lobby-note'), t); }
+let lobbyKey = '';
 function renderLobby(others) {
-  const list = $('lobby-list'); list.textContent = '';
+  const list = $('lobby-list');
   const people = [{ nm: myName || '船長', tp: myType, host: isHost, me: true, rd: isHost || myReady }].concat(others.filter((p) => p.presence && p.presence.v === 3).map((p) => ({ nm: String(p.presence.nm || '船長').slice(0, 10), tp: TYPES[p.presence.tp] ? p.presence.tp : 'brig', host: p.presence.host === 1, rd: p.presence.host === 1 || p.presence.rd === 1 })));
-  people.slice(0, MAX_SHIPS).forEach((p, i) => {
+  const key = JSON.stringify(people.slice(0, MAX_SHIPS));
+  if (key !== lobbyKey || !list.firstChild) { lobbyKey = key; list.textContent = ''; people.slice(0, MAX_SHIPS).forEach((p, i) => {
     const row = document.createElement('div'); row.className = 'lp';
     const n = document.createElement('span'); n.textContent = (p.host ? '★ ' : '・') + p.nm + '　' + TYPES[p.tp].name + (p.me ? '（あなた）' : ''); n.style.color = CREWS[i % 6].css;
     const r = document.createElement('b'); r.className = 'rd' + (p.rd ? ' ok' : ''); r.textContent = p.host ? 'ホスト' : p.rd ? '準備完了' : '準備中…';
     row.append(n, r); list.appendChild(row);
-  });
+  }); }
   const humans = Math.min(MAX_SHIPS, people.length), waiting = people.slice(0, MAX_SHIPS).filter((p) => !p.rd).length;
   if (isHost && teamSize && humans > teamSize * 2) { teamSize = 3; renderTm(); }   // too many captains for 2 vs 2
   const cpus = lobbyCpus(humans), ts = teamSize;
-  $('lobby-cpu').textContent = cpus;
-  $('lcpu-minus').style.visibility = $('lcpu-plus').style.visibility = ts ? 'hidden' : '';
-  for (const b of document.querySelectorAll('#lobby-host .tmsel button')) b.disabled = +b.dataset.tm === 2 && humans > 4;
-  $('b-sail').disabled = humans + cpus < 2 || waiting > 0;
+  setText($('lobby-cpu'), String(cpus));
+  const vis = ts ? 'hidden' : ''; if ($('lcpu-minus').style.visibility !== vis) $('lcpu-minus').style.visibility = $('lcpu-plus').style.visibility = vis;
+  for (const b of document.querySelectorAll('#lobby-host .tmsel button')) { const d = +b.dataset.tm === 2 && humans > 4; if (b.disabled !== d) b.disabled = d; }
+  const sd = humans + cpus < 2 || waiting > 0; if ($('b-sail').disabled !== sd) $('b-sail').disabled = sd;
   if (isHost) setLobbyNote(waiting ? '全員の準備完了を待っています（あと' + waiting + '人）' : '');
-  $('lobby-host').hidden = !isHost; $('lobby-guest').hidden = isHost;
-  $('lobby-size').textContent = ts ? ts + '対' + ts : (humans + cpus) + ' SHIPS';
-  if (!isHost) { $('b-ready').textContent = myReady ? '準備完了を取り消す' : '準備完了'; $('b-ready').classList.toggle('ghost', myReady); const h = others.find((p) => p.presence && p.presence.host === 1), g = h && h.presence.g, gt = g && g.ts; setLobbyNote(!h ? 'ホスト待ち' : g && g.st !== 'lobby' ? '試合中。次の試合から参加できます' : myReady ? '準備完了！ ホストの出航を待っています' : '船を選んだら「準備完了」を押してね'); $('lobby-rule').textContent = gt ? 'ルール：チーム戦 ' + gt + '対' + gt + '（チームは出航時に決まる）' : 'ルール：個人戦'; }
+  setHidden($('lobby-host'), !isHost); setHidden($('lobby-guest'), isHost); setHidden($('b-sail'), !isHost); setHidden($('b-ready'), isHost);
+  setText($('lobby-size'), ts ? ts + '対' + ts : (humans + cpus) + ' SHIPS');
+  if (!isHost) { setText($('b-ready'), myReady ? '準備完了を取り消す' : '準備完了'); if ($('b-ready').classList.contains('ghost') !== myReady) $('b-ready').classList.toggle('ghost', myReady); const h = others.find((p) => p.presence && p.presence.host === 1), g = h && h.presence.g, gt = g && g.ts; setLobbyNote(!h ? 'ホスト待ち' : g && g.st !== 'lobby' ? '試合中。次の試合から参加できます' : myReady ? '準備完了！ ホストの出航を待っています' : '船を選んだら「準備完了」を押してね'); setText($('lobby-rule'), gt ? 'ルール：チーム戦 ' + gt + '対' + gt + '（チームは出航時に決まる）' : 'ルール：個人戦'); }
 }
 // CPUs in an online match: free-for-all up to 3; a team battle fills every empty seat so both sides are even
 function lobbyCpus(humans) { return teamSize ? Math.max(0, teamSize * 2 - humans) : Math.min(cpuCount, MAX_SHIPS - humans, 3); }

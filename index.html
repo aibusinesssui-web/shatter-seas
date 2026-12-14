@@ -111,7 +111,7 @@
   .menu button .mi { width: 38px; height: 38px; display: grid; place-items: center; background: #05101c; box-shadow: inset 0 0 0 2px var(--brass), inset 0 0 0 4px #05101c; clip-path: polygon(5px 0, calc(100% - 5px) 0, 100% 5px, 100% calc(100% - 5px), calc(100% - 5px) 100%, 5px 100%, 0 calc(100% - 5px), 0 5px); }
   .menu button .mi svg { width: 30px; height: 30px; }
   .menu button .lb { flex: 1; text-align: center; margin-right: 38px; }
-  .lvsel, .tmsel { display: inline-flex; gap: 0; } .lvsel button, .tmsel button { min-height: 34px; padding: 2px 10px; font-size: 13px; background: rgba(5,16,28,.65); color: var(--dim); box-shadow: inset 0 0 0 2px #3d5f80; clip-path: none; }
+  .lvsel, .tmsel { display: inline-flex; gap: 0; } .lvsel button, .tmsel button { min-height: 34px; padding: 2px 10px; font-size: 13px; white-space: nowrap; background: rgba(5,16,28,.65); color: var(--dim); box-shadow: inset 0 0 0 2px #3d5f80; clip-path: none; }
   .lvsel button.on, .tmsel button.on { background: linear-gradient(180deg, #ffe08a, var(--brass) 55%, #c99a2a); color: #1a1208; box-shadow: inset 0 -3px 0 var(--brass2); }
   #banner.big { font-size: clamp(56px, 20vh, 150px); top: 30%; color: #fff0b8; letter-spacing: .2em; }
   #confetti { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 4; }
@@ -170,7 +170,11 @@
   .stat { display: grid; grid-template-columns: 3.2em 1fr; align-items: center; gap: 4px; font-size: 10px; color: var(--dim); margin-top: 2px; }
   .stat i { height: 5px; background: #06192b; } .stat u { display: block; height: 100%; background: linear-gradient(90deg, var(--brass2), var(--brass3)); text-decoration: none; }
   .code { font-family: var(--num); font-size: clamp(36px, 10vh, 58px); letter-spacing: 10px; color: var(--brass3); text-shadow: 3px 3px 0 #7a1c22; }
-  #lobby-host, #lobby-guest { position: sticky; bottom: -18px; z-index: 2; margin: 0 -20px; padding: 6px 20px 10px; background: rgba(6, 20, 36, .97); border-top: 1px solid #3d5f80; }   /* the start / ready buttons stay in view while the ship cards scroll */
+  /* only the action buttons stay pinned to the bottom while the rest scrolls (a tall pinned block left a thin strip to scroll in on phones) */
+  #lobby-bar { position: sticky; bottom: -18px; z-index: 2; margin: 8px -20px 0; padding: 8px 20px 12px; background: rgba(6, 20, 36, .97); border-top: 1px solid #3d5f80; flex-wrap: nowrap; }
+  #lobby-bar #b-lobby-leave { flex: 0 1 30%; } #lobby-bar button[hidden] { display: none; }
+  .lobby-top { display: flex; align-items: center; gap: 12px; } .lobby-top .code { flex: none; } .lobby-top input { flex: 1; min-width: 0; }
+  #p-lobby { overscroll-behavior: contain; }
   #lobby-list .lp { display: flex; justify-content: space-between; gap: 10px; } #lobby-list .rd { font-size: 12px; color: var(--dim); font-weight: 400; } #lobby-list .rd.ok { color: #7dff9a; font-weight: 700; }
   #lobby-list, #results { text-align: left; font-size: 15px; display: grid; gap: 3px; margin: 8px 0; }
   #results div { display: flex; justify-content: space-between; gap: 12px; padding: 3px 8px; background: rgba(5, 16, 28, .5); }
@@ -192,6 +196,7 @@
     #minimap { width: 120px; } #b-special { width: 84px; height: 84px; }
     .panel { padding: 10px 14px 12px; } .card .pv { aspect-ratio: auto; height: 46px; object-fit: contain; } .stat { margin-top: 0; }
     .tag { margin: 8px 0 12px; } .menu button { min-height: 44px; font-size: 16px; } 
+    #lobby-bar { bottom: -12px; margin: 6px -14px 0; padding: 6px 14px 8px 150px; }   /* clear of the music button and its credit in the bottom-left corner */ .lobby-top .code { font-size: 34px; letter-spacing: 8px; } .lobby-top input { min-height: 40px; }
   }
   /* phones held sideways: all six ships in one row, so the CPU buttons are on screen without scrolling
      (scrolling the panel used to leave a finger on the marines card right above them) */
@@ -263,21 +268,18 @@
   </div>
 
   <div class="panel plate" id="p-lobby" hidden>
-    <div class="code" id="lobby-code">----</div>
-    <div class="row"><input id="i-name" maxlength="10" placeholder="船長の名前" aria-label="船長の名前"></div>
+    <div class="lobby-top"><div class="code" id="lobby-code">----</div><input id="i-name" maxlength="10" placeholder="船長の名前" aria-label="船長の名前"></div>
     <div class="cards" id="lobby-cards" style="margin-top:8px"></div>
     <div id="lobby-list"></div>
     <div id="lobby-host">
       <div class="row"><span>ルール</span><span class="tmsel"><button data-tm="0">個人戦</button><button data-tm="2">チーム 2対2</button><button data-tm="3">チーム 3対3</button></span></div>
       <div class="row"><span>CPU</span><button class="sm ghost" id="lcpu-minus">－</button><b id="lobby-cpu" class="num" style="font-weight:400;font-size:22px;min-width:1.5em">2</b><button class="sm ghost" id="lcpu-plus">＋</button><span class="lvsel"><button data-lv="0">よわい</button><button data-lv="1">ふつう</button><button data-lv="2">つよい</button></span><span class="num" id="lobby-size" style="color:var(--dim)"></span></div>
-      <div class="row"><button id="b-sail">出航</button></div>
     </div>
     <div id="lobby-guest" hidden>
       <p id="lobby-rule" style="margin:6px 0;color:var(--dim)"></p>
-      <div class="row"><button id="b-ready">準備完了</button></div>
     </div>
     <p class="note" id="lobby-note"></p>
-    <div class="row"><button class="ghost" id="b-lobby-leave">退出</button></div>
+    <div class="row" id="lobby-bar"><button class="ghost" id="b-lobby-leave">退出</button><button id="b-sail">出航</button><button id="b-ready" hidden>準備完了</button></div>
   </div>
 
   <div class="panel plate" id="p-end" hidden>
@@ -316,7 +318,7 @@
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js" } }
 </script>
-<script type="module" src="js/main.js?v=202612141700"></script>
+<script type="module" src="js/main.js?v=202612141820"></script>
 <script>
   setTimeout(function () { if (!window.__started) { var e = document.getElementById('err'); e.style.display = 'flex'; e.textContent = '3D描画を開始できませんでした。通信状態を確かめて、もう一度開いてください。'; } }, 15000);
 </script>
