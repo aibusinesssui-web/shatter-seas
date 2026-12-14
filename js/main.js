@@ -4,10 +4,10 @@
 // with the same seeds, so a ship breaks the same way everywhere. Each device sails its own ship(s); the room's
 // creator (the host) also runs the CPUs, the clock, the map seed, the floating buffs and the sea's threats.
 import * as THREE from 'three';
-import { Grid, hash3, rng, meshGrid } from './voxel.js?v=202612141401';
-import { TYPES, TYPE_KEYS, buildShip, SHIP_HEX, WORLD_HEX, CREWS, GLOW_IDS, buildIsland, buildRock, buildTentacle, buildBarrel, buildCrate, VI } from './designs.js?v=202612141401';
-import { sfx, unlockAudio, startMusic, setMusic, musicIsOn, setMood, musicState } from './audio.js?v=202612141401';
-import { Net, getRoom, PeerNet, RelayNet, peerSupported } from './net.js?v=202612141401';
+import { Grid, hash3, rng, meshGrid } from './voxel.js?v=202612141530';
+import { TYPES, TYPE_KEYS, buildShip, SHIP_HEX, WORLD_HEX, CREWS, GLOW_IDS, buildIsland, buildRock, buildTentacle, buildBarrel, buildCrate, VI } from './designs.js?v=202612141530';
+import { sfx, unlockAudio, startMusic, setMusic, musicIsOn, setMood, musicState } from './audio.js?v=202612141530';
+import { Net, getRoom, PeerNet, RelayNet, peerSupported } from './net.js?v=202612141530';
 window.__started = true;
 
 // ------------------------------------------------------------------ tuning
@@ -583,7 +583,7 @@ function fireAuto(s, kind = 0) {
 function spawnVolley(s, vol) {
   const [, side, x, z, h, v, tx, ty, tz, seed, mask, pw] = vol, kind = vol[12] | 0, R = rng(seed), BS = ballSpeedOf(s.st) * Math.sqrt(vol[15] || 1), SPR = s.st.spread || 1;
   const c = Math.cos(h), sn = Math.sin(h), n = new THREE.Vector3(Math.sin(h) * side, 0, Math.cos(h) * side), shipVel = new THREE.Vector3(c * v, 0, -sn * v);
-  let i = 0;
+  let i = 0; const out = [];
   s.guns.forEach((gn, gi) => {
     if (!(mask & (1 << gi))) return;
     const sp = gunWorld(s, gn, x, z, h).addScaledVector(n, 0.15);
@@ -603,10 +603,11 @@ function spawnVolley(s, vol) {
     for (const fan of kind === 4 ? [-0.11, 0, 0.11] : [0]) {   // grapeshot: a fan of three lighter balls
       const dH = dirH.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), fan), th = theta + (kind === 4 ? (R() - 0.5) * 0.05 : 0);
       const vel = dH.multiplyScalar(Math.cos(th) * BS).add(new THREE.Vector3(0, Math.sin(th) * BS, 0)).addScaledVector(shipVel, 0.5);
-      (glow ? P.gballs : P.balls).add({ p: sp.clone(), v: vel, owner: s.id, ship: s, delay: i * 0.08, life: 4, pow: pw / 100 * (kind === 4 ? 0.47 : 1), ghost, kind, color, seed: (seed + gi * 7919) | 0, n: n.clone(), trailT: 0 });
+      out.push((glow ? P.gballs : P.balls).add({ p: sp.clone(), v: vel, owner: s.id, ship: s, delay: i * 0.08, life: 4, pow: pw / 100 * (kind === 4 ? 0.47 : 1), ghost, kind, color, seed: (seed + gi * 7919) | 0, n: n.clone(), trailT: 0 }));
     }
     i++;
   });
+  return out;
 }
 function muzzle(b) {
   const p = b.p, d = b.n;
@@ -1229,36 +1230,40 @@ function remoteShip(s, dt) {
 }
 function updateBalls(dt) {
   for (const pool of [P.balls, P.gballs]) {
-    for (const b of pool.items) {
-      const owner = b.ship;
-      if (b.delay > 0) { b.delay -= dt; if (owner && owner.alive) b.p.addScaledVector(owner.fwd(), owner.v * dt); if (b.delay <= 0) muzzle(b); continue; }
-      b.trailT -= dt; if (b.trailT <= 0) {
-        b.trailT = 0.03; P.smoke.add({ p: b.p.clone(), v: new THREE.Vector3(0, 0.3, 0), t: 0, life: b.kind ? 0.8 : 0.4, s: b.kind ? 0.22 : b.ghost ? 0.16 : 0.12, color: b.ghost ? C('#7dffb0') : b.kind === 1 ? C('#3a3a40') : C('#d8d8d8') });
-        if (b.kind === 1) fireAt(b.p, 2, { burst: 0.2 });
-        if (b.kind === 3) fireAt(b.p, 3, { burst: 0.3, big: 1.2 });
-        if (b.kind === 2) P.sparks.add({ p: b.p.clone(), v: new THREE.Vector3(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)), t: 0, life: 0.3, color: C('#c8d4e4') });
-      }
-      for (let k = 0; k < 3 && !b.dead; k++) {
-        b.p.addScaledVector(b.v, dt / 3); b.v.y -= G * dt / 3;
-        for (const s of ships) {
-          if (s.id === b.owner || !s.alive || (s.npc && b.ship && b.ship.npc) || (b.ship && ally(s, b.ship)) || Math.hypot(b.p.x - s.x, b.p.z - s.z) > s.half + 2) continue;
-          const lp = s.local(b.p), [vx, vy, vz] = s.toVox(lp), g = s.grid;
-          if (g.get(vx, vy, vz) || g.get(vx + 1, vy, vz) || g.get(vx - 1, vy, vz) || g.get(vx, vy, vz + 1) || g.get(vx, vy, vz - 1) || g.get(vx, vy + 1, vz)) {
-            b.dead = true; if (HIT_HOOK) HIT_HOOK(b.owner, s.id);
-            if (s.shield > 0) { sparksAt(b.p, 8); sfx.clash(); break; }
-            if (s.own) { const dl = b.v.clone().normalize().transformDirection(s.inv); ownHit(s, vx, vy, vz, rnd(2.6, 3.3) * b.pow * (s.st.armor || 1) * (b.kind === 1 ? 1.5 : 1) * (s.buffs.guard > 0 ? 0.6 : 1) * (1 + FLOOD_DMG * clamp(s.sink / s.sinkAt, 0, 1)) * (s.board && s.board.with !== b.owner ? 0.5 : 1), b.owner, dl, b.kind); if (b.kind === 2) s.debuff.slow = 6; if (b.kind === 3) s.debuff.burn = 6; }
-            else { sparksAt(b.p, 6, null, b.ghost); }      // the owner's device sends the real damage
-            break;
-          }
-        }
-        if (b.dead) break;
-        for (const c of world.isles) if (b.p.y < (c.rock ? 2.4 : 2.0) && Math.hypot(b.p.x - c.x, b.p.z - c.z) < c.r - 0.3) { b.dead = true; smokeAt(b.p, 3); sparksAt(b.p, 5); break; }
-        if (!b.dead && b.p.y < 0) { b.dead = true; splash(b.p, 9); sfx.splash(hearVol(b.p), hearPan(b.p)); }
-      }
-      b.life -= dt; if (b.life < 0) b.dead = true;
-    }
+    for (const b of pool.items) stepBall(b, dt);
     pool.items = pool.items.filter((b) => !b.dead);
   }
+}
+// one ball, one step: rides with its ship until it fires, then flies, hits ships, islands or the sea.
+// ff: a fast-forward step (a volley that arrived late from another device catching up), drawn without a trail
+function stepBall(b, dt, ff = false) {
+  if (b.dead) return;
+  const owner = b.ship;
+  if (b.delay > 0) { b.delay -= dt; if (owner && owner.alive) b.p.addScaledVector(owner.fwd(), owner.v * dt); if (b.delay <= 0) muzzle(b); return; }
+  b.trailT -= dt; if (b.trailT <= 0 && !ff) {   // no trail for the stretch a late volley skips
+    b.trailT = 0.03; P.smoke.add({ p: b.p.clone(), v: new THREE.Vector3(0, 0.3, 0), t: 0, life: b.kind ? 0.8 : 0.4, s: b.kind ? 0.22 : b.ghost ? 0.16 : 0.12, color: b.ghost ? C('#7dffb0') : b.kind === 1 ? C('#3a3a40') : C('#d8d8d8') });
+    if (b.kind === 1) fireAt(b.p, 2, { burst: 0.2 });
+    if (b.kind === 3) fireAt(b.p, 3, { burst: 0.3, big: 1.2 });
+    if (b.kind === 2) P.sparks.add({ p: b.p.clone(), v: new THREE.Vector3(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)), t: 0, life: 0.3, color: C('#c8d4e4') });
+  }
+  for (let k = 0; k < 3 && !b.dead; k++) {
+    b.p.addScaledVector(b.v, dt / 3); b.v.y -= G * dt / 3;
+    for (const s of ships) {
+      if (s.id === b.owner || !s.alive || (s.npc && b.ship && b.ship.npc) || (b.ship && ally(s, b.ship)) || Math.hypot(b.p.x - s.x, b.p.z - s.z) > s.half + 2) continue;
+      const lp = s.local(b.p), [vx, vy, vz] = s.toVox(lp), g = s.grid;
+      if (g.get(vx, vy, vz) || g.get(vx + 1, vy, vz) || g.get(vx - 1, vy, vz) || g.get(vx, vy, vz + 1) || g.get(vx, vy, vz - 1) || g.get(vx, vy + 1, vz)) {
+        b.dead = true; if (HIT_HOOK) HIT_HOOK(b.owner, s.id);
+        if (s.shield > 0) { sparksAt(b.p, 8); sfx.clash(); break; }
+        if (s.own) { const dl = b.v.clone().normalize().transformDirection(s.inv); ownHit(s, vx, vy, vz, rnd(2.6, 3.3) * b.pow * (s.st.armor || 1) * (b.kind === 1 ? 1.5 : 1) * (s.buffs.guard > 0 ? 0.6 : 1) * (1 + FLOOD_DMG * clamp(s.sink / s.sinkAt, 0, 1)) * (s.board && s.board.with !== b.owner ? 0.5 : 1), b.owner, dl, b.kind); if (b.kind === 2) s.debuff.slow = 6; if (b.kind === 3) s.debuff.burn = 6; }
+        else { sparksAt(b.p, 6, null, b.ghost); }      // the owner's device sends the real damage
+        break;
+      }
+    }
+    if (b.dead) break;
+    for (const c of world.isles) if (b.p.y < (c.rock ? 2.4 : 2.0) && Math.hypot(b.p.x - c.x, b.p.z - c.z) < c.r - 0.3) { b.dead = true; smokeAt(b.p, 3); sparksAt(b.p, 5); break; }
+    if (!b.dead && b.p.y < 0) { b.dead = true; splash(b.p, 9); sfx.splash(hearVol(b.p), hearPan(b.p)); }
+  }
+  b.life -= dt; if (b.life < 0) b.dead = true;
 }
 function updateFallers(dt) {
   for (let i = fallers.length - 1; i >= 0; i--) {
@@ -1508,7 +1513,7 @@ function linkDelay(senderIsHost, senderRtt) {
   const mine = myRtt(), d = isHost ? senderRtt / 2 : senderIsHost ? mine / 2 : (senderRtt + mine) / (net.relay ? 4 : 2);
   return clamp(d / 1000, 0, 0.25);
 }
-let LAT_COMP = true;   // test hook can switch the delay compensation off
+let LAT_COMP = true, BALL_FF = true;   // test hooks can switch the delay compensation (ship prediction / volley fast-forward) off
 function pingHud() {
   const e = $('ping'), on = mode === 'online' && !!net && (phase === 'play' || phase === 'end'); e.hidden = !on; if (!on) return;
   if (isHost) { e.textContent = 'ホスト'; e.style.color = '#9fb3c8'; return; }
@@ -1566,7 +1571,12 @@ function consume() {
     if (a[7]) s.alive = true;
     const ops = (sh.o || []).slice().sort((x, y) => x[0] - y[0]);
     for (const o of ops) { if (o[0] <= s.applied) continue; s.applied = o[0]; if (o[1] === 'h') applyHit(s, { x: o[2], y: o[3], z: o[4], r: o[5], sd: o[6], dx: o[7], dz: o[8], by: o[9], k: o[10] | 0 }); else if (o[1] === 'r') repair(s, o[2]); }
-    for (const v of sh.vo || []) if (v[0] > s.seenVol) { s.seenVol = v[0]; spawnVolley(s, v); }
+    for (const v of sh.vo || []) if (v[0] > s.seenVol) {
+      s.seenVol = v[0]; const nb = spawnVolley(s, v);
+      // the volley left the gun ~lat seconds ago on the shooter's screen: fly it forward so it lands where (and when) the shooter saw it
+      // (only when the delay is big enough to matter: on a fast link the catch-up is smaller than the jitter)
+      if (LAT_COMP && BALL_FF && lat >= 0.04) for (let k = Math.round(Math.min(lat, 0.25) * 60); k > 0; k--) for (const b of nb) stepBall(b, 1 / 60, true);
+    }
     if (meta[s.id] && sh.kc) meta[s.id].kc = Object.assign({}, sh.kc);
     s.netBoard = sh.bt;
   }
@@ -1865,4 +1875,4 @@ function frame() {
   renderer.setRenderTarget(null); renderer.render(postScene, postCam);
 }
 let AUTO = false, PAUSED = false, BOARD_AI = true;   // test hook: let the CPU sail the player's ship
-window.game = { latComp: (v) => { LAT_COMP = v; }, linkDelay, team: (n) => { teamSize = n; }, teamScores, get teamWin() { return teamWin; }, hold: (v) => { START_HOLD = v; }, give: (t, s = me) => { if (AMMO[t] || BUFFS[t]) applyItem(s, t); }, music: musicState, setBoardAI: (v) => { BOARD_AI = v; }, setHitHook: (f) => { HIT_HOOK = f; }, get world() { return world; }, tune: (o) => { if (o.w != null) HULL_W = o.w; if (o.k != null) FLOOD_K = o.k; if (o.d != null) FLOOD_DMG = o.d; if (o.bf != null) BOARD_FLOOD = o.bf; if (o.cd != null) CALM_DELAY = o.cd; if (o.sr != null) SAFE_R = o.sr; }, bounty: () => { const b = bountyNow(); return b.length ? b : null; }, pause: (v) => { PAUSED = v; }, get battles() { return [...battles.values()].map((b) => ({ t: b.t, done: b.done, line: b.line, sol: Object.values(SOL).reduce((a, v) => a + v.body.items.length, 0) })); }, startCustom: (types, tms) => { mode = 'solo'; isHost = true; net = null; roster = types.map((t, i) => ({ i: i ? 'cpu' + i : 'you', nm: i ? 'CPU' + i : 'あなた', tp: t, c: tms ? (tms[i] ? 0 : 1) : i, o: i ? '' : 'local', tm: tms ? tms[i] : undefined })); startMatch((Math.random() * 1e9) | 0); me = byId('you'); for (const s of ships) { s.own = true; s.cpu = s !== me; } }, setAuto: (v) => { AUTO = v; }, pump: (n) => { for (let i = 0; i < n; i++) { if (net) consume(); update(STEP); if (net && i % 4 === 0) publish(); } }, hostStart: () => hostStart(), enterRoom, get net() { return net; }, get ships() { return ships; }, get me() { return me; }, step: (n) => { for (let i = 0; i < n; i++) update(STEP); }, fire, touch, keys, get state() { return { phase, mode, matchT, ev, items: items.length, n: ships.length, aw: world.aw }; }, startSolo, setEvent: (t) => { ev = { i: ++evSeq, t, x: 0, z: 0, s: matchT, d: t === 'navy' ? 45 : 20, w: 0.5, k: [] }; nextEvT = matchT + 999; if (t === 'navy') spawnNavy(); }, scores, renderer };
+window.game = { latComp: (v) => { LAT_COMP = v; }, ballFF: (v) => { BALL_FF = v; }, get balls() { return [...P.balls.items, ...P.gballs.items]; }, linkDelay, team: (n) => { teamSize = n; }, teamScores, get teamWin() { return teamWin; }, hold: (v) => { START_HOLD = v; }, give: (t, s = me) => { if (AMMO[t] || BUFFS[t]) applyItem(s, t); }, music: musicState, setBoardAI: (v) => { BOARD_AI = v; }, setHitHook: (f) => { HIT_HOOK = f; }, get world() { return world; }, tune: (o) => { if (o.w != null) HULL_W = o.w; if (o.k != null) FLOOD_K = o.k; if (o.d != null) FLOOD_DMG = o.d; if (o.bf != null) BOARD_FLOOD = o.bf; if (o.cd != null) CALM_DELAY = o.cd; if (o.sr != null) SAFE_R = o.sr; }, bounty: () => { const b = bountyNow(); return b.length ? b : null; }, pause: (v) => { PAUSED = v; }, get battles() { return [...battles.values()].map((b) => ({ t: b.t, done: b.done, line: b.line, sol: Object.values(SOL).reduce((a, v) => a + v.body.items.length, 0) })); }, startCustom: (types, tms) => { mode = 'solo'; isHost = true; net = null; roster = types.map((t, i) => ({ i: i ? 'cpu' + i : 'you', nm: i ? 'CPU' + i : 'あなた', tp: t, c: tms ? (tms[i] ? 0 : 1) : i, o: i ? '' : 'local', tm: tms ? tms[i] : undefined })); startMatch((Math.random() * 1e9) | 0); me = byId('you'); for (const s of ships) { s.own = true; s.cpu = s !== me; } }, setAuto: (v) => { AUTO = v; }, pump: (n) => { for (let i = 0; i < n; i++) { if (net) consume(); update(STEP); if (net && i % 4 === 0) publish(); } }, hostStart: () => hostStart(), enterRoom, get net() { return net; }, get ships() { return ships; }, get me() { return me; }, step: (n) => { for (let i = 0; i < n; i++) update(STEP); }, fire, touch, keys, get state() { return { phase, mode, matchT, ev, items: items.length, n: ships.length, aw: world.aw }; }, startSolo, setEvent: (t) => { ev = { i: ++evSeq, t, x: 0, z: 0, s: matchT, d: t === 'navy' ? 45 : 20, w: 0.5, k: [] }; nextEvT = matchT + 999; if (t === 'navy') spawnNavy(); }, scores, renderer };
