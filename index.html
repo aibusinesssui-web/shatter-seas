@@ -67,6 +67,7 @@
   .chip { --c: #fff; display: grid; grid-template-columns: auto auto 1fr; gap: 5px; align-items: center; font-size: 12px; color: var(--c); }
   .chip span { padding: 0 4px; border: 1px solid var(--c); background: rgba(0,0,0,.35); }
   .chip i { height: 4px; background: var(--c); box-shadow: 0 0 6px var(--c); }
+  #ping { position: fixed; left: 50%; top: 50px; transform: translateX(-50%); font-size: 12px; padding: 1px 8px; background: rgba(5, 16, 28, .65); pointer-events: none; }
   #timer { position: fixed; left: 50%; top: 8px; transform: translateX(-50%); font-size: 22px; color: var(--brass3); padding: 4px 18px 5px; }
   #rside { position: fixed; right: 8px; top: 8px; display: grid; gap: 6px; justify-items: end; }
   #board { display: grid; gap: 2px; font-size: 13px; min-width: 150px; padding: 8px 12px; }
@@ -185,7 +186,7 @@
   @media (orientation: portrait) and (pointer: coarse) { #rotate { display: flex; } }
   @media (max-height: 460px) {
     #me { width: 150px; padding: 6px 10px 8px; gap: 2px; font-size: 11px; } .bar { height: 6px; } #me-name { font-size: 12px; }
-    #board { font-size: 11px; min-width: 110px; padding: 6px 10px; } #timer { font-size: 16px; padding: 2px 12px; }
+    #board { font-size: 11px; min-width: 110px; padding: 6px 10px; } #timer { font-size: 16px; padding: 2px 12px; } #ping { top: 36px; font-size: 11px; }
     #minimap { width: 120px; } #b-special { width: 84px; height: 84px; }
     .panel { padding: 10px 14px 12px; } .card .pv { aspect-ratio: auto; height: 46px; object-fit: contain; } .stat { margin-top: 0; }
     .tag { margin: 8px 0 12px; } .menu button { min-height: 44px; font-size: 16px; } 
@@ -215,6 +216,7 @@
     <div id="me-buffs"></div>
   </div>
   <div id="timer" class="plate num">3:00</div>
+  <div id="ping" class="num" hidden>Ping ---</div>
   <div id="rside"><div id="mm" class="plate"><canvas id="minimap" width="150" height="100"></canvas></div><div id="board" class="plate"></div></div>
   <div id="feed"></div>
   <div id="boardbox" class="plate"><div id="tug-v">互角！</div><div class="tug"><u id="tap-me" style="width:50%"></u><span class="mark">勝ち</span></div><div class="tug-n"><b id="tug-me" class="num">0</b><span id="tap-left">右側を連打！</span><b id="tug-op" class="num">0</b></div></div>

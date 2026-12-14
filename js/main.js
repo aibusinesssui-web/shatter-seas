@@ -1492,6 +1492,19 @@ function hud(dt) {
 }
 
 // ------------------------------------------------------------------ online glue
+// ping to the host, shown under the timer: over WebRTC a direct ping/pong; over the room, a stamp the host echoes back in its presence
+let pingOut = null, pingRtt = null, pingAt = 0, pingT = 0, pingSeq = 0;
+function pingTick(dt) {
+  pingT -= dt; if (pingT > 0 || !net || isHost) return; pingT = 1;
+  if (net.p2p) net.ping(); else if (!pingOut || performance.now() - pingOut.at > 3000) pingOut = { s: ++pingSeq, at: performance.now() };
+}
+function pingHud() {
+  const e = $('ping'), on = mode === 'online' && !!net && (phase === 'play' || phase === 'end'); e.hidden = !on; if (!on) return;
+  if (isHost) { e.textContent = 'ホスト'; e.style.color = '#9fb3c8'; return; }
+  const rtt = net.p2p ? net.rtt : pingRtt, at = net.p2p ? net.rttAt : pingAt;
+  if (rtt == null || performance.now() - at > 4000) { e.textContent = 'Ping ---'; e.style.color = '#9fb3c8'; return; }
+  const ms = Math.round(rtt); e.textContent = 'Ping ' + ms + 'ms'; e.style.color = ms < 80 ? '#7dff9a' : ms < 150 ? '#ffd85a' : '#ff8a7a';
+}
 let sawHost = false, hostGoneT = 0, lobbyT = 0, net = null, hostItems = [], claimed = new Set(), roster = [], matchId = 0, lastSend = 0, gRecv = null, hostPeer = null;
 let myName = '', myType = 'brig', cpuCount = 2, cpuLevel = 1, myReady = false;   // myReady: a guest's 準備完了 in the lobby
 try { myName = localStorage.getItem('kp-name') || ''; myType = localStorage.getItem('kp-type') || 'brig'; } catch (e) { /* storage may be off */ }
@@ -1502,7 +1515,8 @@ function publish() {
     i: s.id, e: s.ep, s: [r2(s.x), r2(s.z), r2(s.h), r2(s.v), r2(s.sink), r2(s.roll), r2(s.list), s.alive ? 1 : 0, r2(s.turn), Math.round(s.hullFrac() * 1000), flagsOf(s)],
     o: s.ops.slice(-8), vo: s.vols.slice(-2), kc: meta[s.id] ? meta[s.id].kc : {}, bt: s.board ? [s.board.with, s.board.taps] : s.lastTaps && matchT - s.lastTaps.t < 2 ? [s.lastTaps.with, s.lastTaps.taps, s.lastTaps.win ? 1 : 0] : null
   }));
-  const pr = { v: 3, nm: myName || '船長', tp: myType, host: isHost && mode === 'online' ? 1 : 0, rd: myReady ? 1 : 0, sh: phase === 'play' || phase === 'end' ? sh : [], tk: takenIds.slice(-6) };
+  const pr = { v: 3, nm: myName || '船長', tp: myType, host: isHost && mode === 'online' ? 1 : 0, rd: myReady ? 1 : 0, pg: pingOut ? pingOut.s : 0, sh: phase === 'play' || phase === 'end' ? sh : [], tk: takenIds.slice(-6) };
+  if (isHost && !net.p2p) { const po = {}; for (const p of net.others()) if (p.presence && p.presence.pg) po[p.peer] = p.presence.pg; pr.po = po; }
   if (isHost) pr.g = { m: matchId, st: phase === 'lobby' ? 'lobby' : phase, seed: world.seed, n: roster.length, mt: r2(matchT), ro: roster, it: hostItems, ev, rk: phase === 'end' ? finalRk || scores().map((r) => [r.id, r.k, r.d]) : null, tw: teamWin, tk: finalTeam, ts: teamSize };
   net.send(pr);
 }
@@ -1515,6 +1529,7 @@ function consume() {
     if (host) { sawHost = true; hostGoneT = 0; }
     else if (sawHost && (phase === 'play' || phase === 'lobby' || phase === 'end')) { hostGoneT += 1 / 60; if (hostGoneT > 4) { leaveToMenu('ホストが部屋を抜けました。'); return; } }
     if (host && host.presence.g) guestGame(host.presence.g);
+    if (host && pingOut && host.presence.po && host.presence.po[net.me] === pingOut.s) { const r = performance.now() - pingOut.at; pingRtt = pingRtt == null ? r : pingRtt * 0.7 + r * 0.3; pingAt = performance.now(); pingOut = null; }
   } else {
     for (const p of others) for (const id of p.presence.tk || []) claimed.add(id);
   }
@@ -1742,7 +1757,7 @@ async function enterRoom(code, host) {
   $('online-note').textContent = '';
   try {
     net = room ? new Net(room) : new PeerNet(); await net.join(code, host);
-    mode = 'online'; isHost = host; phase = 'lobby'; matchId = 0; sawHost = false; hostGoneT = 0; myReady = false;
+    mode = 'online'; isHost = host; phase = 'lobby'; matchId = 0; sawHost = false; hostGoneT = 0; myReady = false; pingRtt = null; pingOut = null;
     $('lobby-code').textContent = code; setLobbyNote(host ? '' : 'ホスト待ち');
     show('p-lobby'); renderLobby([]);
   } catch (e) {
@@ -1821,6 +1836,7 @@ function frame() {
   else if (freeze > 0) freeze -= dt;
   else { acc += dt; let n = 0; while (acc >= STEP && n++ < 6) { update(STEP); acc -= STEP; } if (acc > STEP) acc = 0; }
   lastSend -= dt; if (net && lastSend <= 0) { lastSend = 1 / 15; publish(); }
+  pingTick(dt); pingHud();
   updateCamera(dt); drawPools(); updateLabels(); hud(dt);
   renderer.shadowMap.needsUpdate = true;
   renderer.setRenderTarget(colorRT); renderer.render(scene, camera);

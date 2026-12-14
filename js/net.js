@@ -107,7 +107,10 @@ export class PeerNet {
       if (this.isHost) this.broadcast({ t: 'p', peer: from, p: m.p }, c.peer);
       this.rebuild();
     } else if (m.t === 'bye' && !this.isHost) { this.pres.delete(String(m.peer)); this.rebuild(); }
+    else if (m.t === 'ping' && this.isHost) { try { c.send({ t: 'pong', s: m.s }); } catch (e) { /* closing */ } }   // answered at once, so the round trip is the network's
+    else if (m.t === 'pong' && !this.isHost && typeof m.s === 'number') { const r = performance.now() - m.s; if (r >= 0 && r < 10000) { this.rtt = this.rtt == null ? r : this.rtt * 0.7 + r * 0.3; this.rttAt = performance.now(); } }
   }
+  ping() { if (!this.isHost && this.hostConn && this.hostConn.open) { try { this.hostConn.send({ t: 'ping', s: performance.now() }); } catch (e) { /* closing */ } } }
   broadcast(msg, except) { for (const [id, c] of this.conns) if (id !== except && c.open) { try { c.send(msg); } catch (e) { /* closing */ } } }
   rebuild() {
     this.peers = [{ peer: this.me, presence: this.mine, sameTab: true }].concat(Array.from(this.pres, ([peer, p]) => ({ peer, presence: p, sameTab: false })));
