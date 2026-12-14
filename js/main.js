@@ -1442,7 +1442,9 @@ function teamScores() {
   for (const r of scores()) if (r.tm === 0 || r.tm === 1) { t[r.tm].k += r.k; t[r.tm].d += r.d; }
   return t;
 }
-const TEAM_NAME = ['味方', '敵'];
+const TEAM_COL = (t) => CREWS[t ? 0 : 1].css;   // team 0 sails blue, team 1 red
+const myTeam = () => (me && teamOf(me)) || 0;
+const teamLabel = (t) => t === myTeam() ? '味方' : '敵';
 function hud(dt) {
   if (toastT > 0) { toastT -= dt; if (toastT <= 0) $('toast').style.opacity = 0; }
   if (bannerT > 0) { bannerT -= dt; if (bannerT <= 0) { $('banner').style.opacity = 0; $('banner').classList.remove('on'); } }
@@ -1476,8 +1478,8 @@ function hud(dt) {
   $('timer').textContent = Math.floor(left / 60) + ':' + String(Math.floor(left % 60)).padStart(2, '0');
   const sc = scores(), sk = sc.map((r) => r.id + r.name + r.crew + ':' + r.k + '/' + r.d).join() + (me ? me.id : '');
   const sb = $('board'); if (sk !== hudBoardKey) { hudBoardKey = sk; sb.textContent = ''; } else sc.length = 0;   // rebuilt only when the ranking changes
-  if (teamOn && sc.length) { const ts = teamScores(); const row = document.createElement('div'); row.className = 'teams'; ts.forEach((t, j) => { const n = document.createElement('span'); n.textContent = TEAM_NAME[j] + ' ' + t.k; n.style.color = CREWS[j === 0 ? 1 : 0].css; row.appendChild(n); if (!j) { const v = document.createElement('i'); v.textContent = '－'; row.appendChild(v); } }); sb.appendChild(row); }
-  sc.forEach((r, i) => { const row = document.createElement('div'); const rk = document.createElement('b'); rk.className = 'rk num'; rk.textContent = teamOn ? TEAM_NAME[r.tm][0] : i + 1; const dot = document.createElement('i'); dot.className = 'dot'; dot.style.background = CREWS[r.crew].css; const n = document.createElement('span'); n.textContent = r.name; n.style.color = CREWS[r.crew].css; const k = document.createElement('b'); k.className = 'num'; k.textContent = r.k; row.append(rk, dot, n, k); if (me && r.id === me.id) row.className = 'you'; sb.appendChild(row); });
+  if (teamOn && sc.length) { const ts = teamScores(), mt = myTeam(); const row = document.createElement('div'); row.className = 'teams'; [ts[mt], ts[1 - mt]].forEach((t, j) => { const n = document.createElement('span'); n.textContent = teamLabel(t.tm) + ' ' + t.k; n.style.color = TEAM_COL(t.tm); row.appendChild(n); if (!j) { const v = document.createElement('i'); v.textContent = '－'; row.appendChild(v); } }); sb.appendChild(row); }
+  sc.forEach((r, i) => { const row = document.createElement('div'); const rk = document.createElement('b'); rk.className = 'rk num'; rk.textContent = teamOn ? teamLabel(r.tm)[0] : i + 1; const dot = document.createElement('i'); dot.className = 'dot'; dot.style.background = CREWS[r.crew].css; const n = document.createElement('span'); n.textContent = r.name; n.style.color = CREWS[r.crew].css; const k = document.createElement('b'); k.className = 'num'; k.textContent = r.k; row.append(rk, dot, n, k); if (me && r.id === me.id) row.className = 'you'; sb.appendChild(row); });
   const b = s.board;
   $('boardbox').style.display = (b || lastBoard) && phase === 'play' ? 'block' : 'none';
   if (!b && lastBoard) {
@@ -1501,7 +1503,7 @@ function publish() {
     o: s.ops.slice(-8), vo: s.vols.slice(-2), kc: meta[s.id] ? meta[s.id].kc : {}, bt: s.board ? [s.board.with, s.board.taps] : s.lastTaps && matchT - s.lastTaps.t < 2 ? [s.lastTaps.with, s.lastTaps.taps, s.lastTaps.win ? 1 : 0] : null
   }));
   const pr = { v: 3, nm: myName || '船長', tp: myType, host: isHost && mode === 'online' ? 1 : 0, sh: phase === 'play' || phase === 'end' ? sh : [], tk: takenIds.slice(-6) };
-  if (isHost) pr.g = { m: matchId, st: phase === 'lobby' ? 'lobby' : phase, seed: world.seed, n: roster.length, mt: r2(matchT), ro: roster, it: hostItems, ev, rk: phase === 'end' ? scores().map((r) => [r.id, r.k, r.d]) : null };
+  if (isHost) pr.g = { m: matchId, st: phase === 'lobby' ? 'lobby' : phase, seed: world.seed, n: roster.length, mt: r2(matchT), ro: roster, it: hostItems, ev, rk: phase === 'end' ? finalRk || scores().map((r) => [r.id, r.k, r.d]) : null, tw: teamWin, tk: finalTeam, ts: teamSize };
   net.send(pr);
 }
 function consume() {
@@ -1549,10 +1551,10 @@ function guestGame(g) {
   }
   if (phase === 'play') {
     gRecv = g; matchT = g.mt + 0.05;
-    if (Array.isArray(g.ro)) { roster = g.ro; for (const r of roster) if (!meta[r.i]) meta[r.i] = { name: r.nm, crew: r.c, type: r.tp, kc: {}, npc: !!r.npc }; }
+    if (Array.isArray(g.ro)) { roster = g.ro; for (const r of roster) if (!meta[r.i]) meta[r.i] = { name: r.nm, crew: r.c, type: r.tp, kc: {}, npc: !!r.npc, team: r.tm != null ? r.tm : null }; }
     syncItems((g.it || []).filter((it) => !takenIds.includes(it.i)));
     if (g.ev && (!ev || ev.i !== g.ev.i || ev.k.length !== g.ev.k.length)) ev = g.ev;
-    if (g.st === 'end') endSequence(g.rk);
+    if (g.st === 'end') { if (typeof g.tw === 'number') teamWin = g.tw; if (Array.isArray(g.tk)) finalTeam = g.tk; endSequence(g.rk); }
   }
   if (g.st === 'lobby' && phase === 'end') { phase = 'lobby'; clearMatch(); buildWorld((Math.random() * 1e9) | 0, 2); showcase(); show('p-lobby'); }
 }
@@ -1568,7 +1570,7 @@ function clearMatch() {
   $('feed').textContent = '';
 }
 function startMatch(seed) {
-  clearMatch();
+  clearMatch(); finalRk = null; finalTeam = null; teamWin = -1;
   teamOn = roster.some((r) => r.tm != null);
   buildWorld(seed, roster.length);
   roster.forEach((r, i) => {
@@ -1592,11 +1594,12 @@ function endMatch() {
   if (teamOn) {   // the winning team's ships first, each team by kills
     const t = teamScores(), hp = [0, 1].map((j) => ships.reduce((a, x) => a + (x.alive && teamOf(x) === j ? x.hp() : 0), 0));   // last tie-break: the hull left afloat
     const wt = t[0].k > t[1].k ? 0 : t[1].k > t[0].k ? 1 : t[0].d < t[1].d ? 0 : t[1].d < t[0].d ? 1 : hp[0] > hp[1] + 0.05 ? 0 : hp[1] > hp[0] + 0.05 ? 1 : -1;
-    teamWin = wt; sc.sort((a, b) => (b.tm === wt) - (a.tm === wt) || a.tm - b.tm || b.k - a.k || a.d - b.d);
+    teamWin = wt; finalTeam = [t[0].k, t[1].k]; sc.sort((a, b) => (b.tm === wt) - (a.tm === wt) || a.tm - b.tm || b.k - a.k || a.d - b.d);
   }
-  endSequence(sc.map((r) => [r.id, r.k, r.d]));
+  finalRk = sc.map((r) => [r.id, r.k, r.d]);
+  endSequence(finalRk);
 }
-let teamWin = -1;   // team battle result: 0 = the player's team, 1 = the enemy, -1 = a draw
+let teamWin = -1, finalRk = null, finalTeam = null;   // finalTeam: team kills frozen when the result was decided (sinkings during the finale do not change it)   // team battle result: the winning team (0 blue, 1 red), -1 = a draw; finalRk: the ranking the host sends
 function endSequence(rk) {
   if (phase === 'end') return;
   phase = 'end'; endT = 0; winnerId = rk && rk[0] ? rk[0][0] : null;
@@ -1618,8 +1621,8 @@ function endFx(dt) {
 function showResults(rk) {
   const list = $('results'); list.textContent = '';
   if (teamOn) {
-    const ts = teamScores(), row = document.createElement('div'); row.className = 'rin teams';
-    ts.forEach((t, j) => { const n = document.createElement('b'); n.className = 'num'; n.textContent = TEAM_NAME[j] + '  ' + t.k; n.style.color = CREWS[j === 0 ? 1 : 0].css; row.appendChild(n); if (!j) { const v = document.createElement('span'); v.textContent = 'VS'; row.appendChild(v); } });
+    const ts = finalTeam ? finalTeam.map((k, tm) => ({ tm, k })) : teamScores(), mt = myTeam(), row = document.createElement('div'); row.className = 'rin teams';
+    [ts[mt], ts[1 - mt]].forEach((t, j) => { const n = document.createElement('b'); n.className = 'num'; n.textContent = teamLabel(t.tm) + '  ' + t.k; n.style.color = TEAM_COL(t.tm); row.appendChild(n); if (!j) { const v = document.createElement('span'); v.textContent = 'VS'; row.appendChild(v); } });
     list.appendChild(row);
   }
   (rk || []).forEach(([id, k, d], i) => {
@@ -1627,28 +1630,28 @@ function showResults(rk) {
     let place = i; while (place > 0 && rk[place - 1][1] === k && (rk[place - 1][2] || 0) === (d || 0)) place--;   // a full tie shares the place
     if (teamOn) place = m.team === teamWin && i === 0 ? 0 : 9;   // team battle: a crown for the best of the winners only
     const row = document.createElement('div'); row.className = 'rin' + (me && id === me.id ? ' you' : ''); row.style.animationDelay = (i * 0.12) + 's';
-    const rk2 = document.createElement('b'); rk2.className = 'num rk'; rk2.textContent = teamOn ? TEAM_NAME[m.team][0] : place + 1; if (teamOn) rk2.style.color = CREWS[m.team ? 0 : 1].css; if (place === 0) rk2.innerHTML = pixArt(CROWN, CROWN_PAL);
+    const rk2 = document.createElement('b'); rk2.className = 'num rk'; rk2.textContent = teamOn ? teamLabel(m.team)[0] : place + 1; if (teamOn) rk2.style.color = TEAM_COL(m.team); if (place === 0) rk2.innerHTML = pixArt(CROWN, CROWN_PAL);
     const a = document.createElement('span'); a.textContent = m.name + '　' + TYPES[m.type].name; a.style.color = CREWS[m.crew].css;
     const b = document.createElement('b'); b.className = 'num'; b.textContent = k; if (d != null) { const dd = document.createElement('small'); dd.className = 'dth'; dd.textContent = '沈' + d; b.append(dd); } row.append(rk2, a, b); list.appendChild(row);
   });
   const mine = me && (rk || []).find((r) => r[0] === me.id), top = rk && rk[0];
-  $('end-title').textContent = teamOn ? (teamWin === 0 ? '勝利' : teamWin === 1 ? '敗北' : '引き分け') : mine && top && mine[1] === top[1] && (mine[2] || 0) === (top[2] || 0) ? '勝利' : '試合終了';
-  if (teamOn) sfx.result(teamWin === 0 ? 0 : teamWin === 1 ? rk.length - 1 : 1, rk.length);
+  const tw = teamWin < 0 ? -1 : teamWin === myTeam() ? 0 : 1;   // 0 = my team won
+  $('end-title').textContent = teamOn ? (tw === 0 ? '勝利' : tw === 1 ? '敗北' : '引き分け') : mine && top && mine[1] === top[1] && (mine[2] || 0) === (top[2] || 0) ? '勝利' : '試合終了';
+  if (teamOn) sfx.result(tw === 0 ? 0 : tw === 1 ? rk.length - 1 : 1, rk.length);
   else if (mine) { const better = rk.filter((r) => r[1] > mine[1] || (r[1] === mine[1] && (r[2] || 0) < (mine[2] || 0))).length; sfx.result(better, rk.length); }   // a full tie shares the place
   $('b-again').style.display = isHost ? '' : 'none';
   $('end-note').textContent = isHost ? '' : 'ホスト待ち';
   show('p-end');
 }
 let lastCpuTypes = null;
+const randType = () => TYPE_KEYS[(Math.random() * TYPE_KEYS.length) | 0];
 function startSolo() {
   mode = 'solo'; isHost = true; net = null;
-  // the CPU crews pick different ships every match (and not the very same line-up as last time when there is a choice)
-  const others = TYPE_KEYS.filter((t) => t !== myType), nCpu = teamSize ? teamSize * 2 - 1 : cpuCount;
+  // the CPU crews pick their ships at random every match (repeats allowed, but not the very same line-up as last time)
+  const nCpu = teamSize ? teamSize * 2 - 1 : cpuCount;
   let pick = [], tries = 0;
-  do {
-    const bag = others.slice().sort(() => Math.random() - 0.5);
-    pick = Array.from({ length: nCpu }, (_, k) => k < bag.length ? bag[k] : TYPE_KEYS[(Math.random() * TYPE_KEYS.length) | 0]);
-  } while (++tries < 12 && lastCpuTypes && pick.slice().sort().join() === lastCpuTypes.slice().sort().join() && nCpu < others.length);
+  do pick = Array.from({ length: nCpu }, () => randType());   // any ship, repeats allowed
+  while (++tries < 12 && lastCpuTypes && pick.slice().sort().join() === lastCpuTypes.slice().sort().join());
   lastCpuTypes = pick;
   if (teamSize) {   // team battle: blue = the player's team, red = the enemy; teammates start side by side
     roster = [{ i: 'you', nm: myName || 'あなた', tp: myType, c: 1, o: 'local', tm: 0 }];
@@ -1701,17 +1704,30 @@ function renderLobby(others) {
   const people = [{ nm: myName || '船長', tp: myType, host: isHost, me: true }].concat(others.filter((p) => p.presence && p.presence.v === 3).map((p) => ({ nm: String(p.presence.nm || '船長').slice(0, 10), tp: TYPES[p.presence.tp] ? p.presence.tp : 'brig', host: p.presence.host === 1 })));
   people.slice(0, MAX_SHIPS).forEach((p, i) => { const row = document.createElement('div'); row.textContent = (p.host ? '★ ' : '・') + p.nm + '　' + TYPES[p.tp].name + (p.me ? '（あなた）' : ''); row.style.color = CREWS[i % 6].css; list.appendChild(row); });
   const humans = Math.min(MAX_SHIPS, people.length);
-  $('lobby-cpu').textContent = Math.min(cpuCount, MAX_SHIPS - humans, 3);
-  $('b-sail').disabled = humans + Math.min(cpuCount, MAX_SHIPS - humans, 3) < 2;
+  if (isHost && teamSize && humans > teamSize * 2) { teamSize = 3; renderTm(); }   // too many captains for 2 vs 2
+  const cpus = lobbyCpus(humans), ts = teamSize;
+  $('lobby-cpu').textContent = cpus;
+  $('lcpu-minus').style.visibility = $('lcpu-plus').style.visibility = ts ? 'hidden' : '';
+  for (const b of document.querySelectorAll('#lobby-host .tmsel button')) b.disabled = +b.dataset.tm === 2 && humans > 4;
+  $('b-sail').disabled = humans + cpus < 2;
   $('lobby-host').hidden = !isHost; $('lobby-guest').hidden = isHost;
-  $('lobby-size').textContent = (humans + Math.min(cpuCount, MAX_SHIPS - humans, 3)) + ' SHIPS';
+  $('lobby-size').textContent = ts ? ts + '対' + ts : (humans + cpus) + ' SHIPS';
+  if (!isHost) { const h = others.find((p) => p.presence && p.presence.host === 1), g = h && h.presence.g, gt = g && g.ts; $('lobby-guest').textContent = gt ? 'ルール：チーム戦 ' + gt + '対' + gt + '（チームは出航時に決まる）' : 'ルール：個人戦'; }
 }
+// CPUs in an online match: free-for-all up to 3; a team battle fills every empty seat so both sides are even
+function lobbyCpus(humans) { return teamSize ? Math.max(0, teamSize * 2 - humans) : Math.min(cpuCount, MAX_SHIPS - humans, 3); }
 function hostStart() {
   const others = net.others().filter((p) => p.presence && p.presence.v === 3).slice(0, MAX_SHIPS - 1);
   roster = [{ i: 'h-' + net.me, nm: myName || '船長', tp: myType, c: 0, o: net.me }];
   others.forEach((p, i) => roster.push({ i: 'h-' + p.peer, nm: String(p.presence.nm || '船長').slice(0, 10), tp: TYPES[p.presence.tp] ? p.presence.tp : 'brig', c: i + 1, o: p.peer }));
-  const cpus = Math.min(cpuCount, MAX_SHIPS - roster.length, 3);
-  for (let k = 0; k < cpus; k++) roster.push({ i: 'cpu' + (k + 1), nm: 'CPU' + (k + 1), tp: TYPE_KEYS[(k + 1 + Math.floor(Math.random() * 6)) % TYPE_KEYS.length], c: roster.length, o: '' });
+  if (teamSize && roster.length > teamSize * 2) teamSize = 3;
+  const cpus = lobbyCpus(roster.length);
+  for (let k = 0; k < cpus; k++) roster.push({ i: 'cpu' + (k + 1), nm: 'CPU' + (k + 1), tp: randType(), c: roster.length, o: '' });
+  if (teamSize) {   // captains alternate blue / red (the host is blue), CPUs fill the short side; each team starts side by side
+    const n = [0, 0];
+    roster.forEach((r, i) => { const tm = r.o ? (i % 2) : (n[0] <= n[1] ? 0 : 1); if (n[tm] >= teamSize) r.tm = 1 - tm; else r.tm = tm; n[r.tm]++; r.c = r.tm ? 0 : 1; });
+    roster.sort((a, b) => a.tm - b.tm);
+  }
   matchId++; startMatch((Math.random() * 1e9) | 0);
 }
 async function enterRoom(code, host) {
@@ -1763,7 +1779,7 @@ function renderTm() {
   $('cpu-n').textContent = teamSize ? teamSize * 2 - 1 : cpuCount;
   $('cpu-minus').style.visibility = $('cpu-plus').style.visibility = teamSize ? 'hidden' : '';
 }
-for (const b of document.querySelectorAll('.tmsel button')) b.onclick = () => { sfx.click(); teamSize = +b.dataset.tm; renderTm(); };
+for (const b of document.querySelectorAll('.tmsel button')) b.onclick = () => { sfx.click(); teamSize = +b.dataset.tm; renderTm(); if (phase === 'lobby' && net) renderLobby(net.others()); };
 for (const el of document.querySelectorAll('.mi')) el.innerHTML = pixArt(MENU_ICONS[el.dataset.ic], MENU_PAL);
 $('sp-pips').innerHTML = '<i></i><i></i><i></i>';
 renderShipCards($('lobby-cards'));
