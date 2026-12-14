@@ -4,10 +4,10 @@
 // with the same seeds, so a ship breaks the same way everywhere. Each device sails its own ship(s); the room's
 // creator (the host) also runs the CPUs, the clock, the map seed, the floating buffs and the sea's threats.
 import * as THREE from 'three';
-import { Grid, hash3, rng, meshGrid } from './voxel.js?v=202612142000';
-import { TYPES, TYPE_KEYS, buildShip, SHIP_HEX, WORLD_HEX, CREWS, GLOW_IDS, buildIsland, buildRock, buildTentacle, buildBarrel, buildCrate, VI } from './designs.js?v=202612142000';
-import { sfx, unlockAudio, startMusic, setMusic, musicIsOn, setMood, musicState } from './audio.js?v=202612142000';
-import { Net, getRoom, PeerNet, RelayNet, peerSupported, RECONNECT_T } from './net.js?v=202612142000';
+import { Grid, hash3, rng, meshGrid } from './voxel.js?v=202612142130';
+import { TYPES, TYPE_KEYS, buildShip, SHIP_HEX, WORLD_HEX, CREWS, GLOW_IDS, buildIsland, buildRock, buildTentacle, buildBarrel, buildCrate, VI } from './designs.js?v=202612142130';
+import { sfx, unlockAudio, startMusic, setMusic, musicIsOn, setMood, musicState } from './audio.js?v=202612142130';
+import { Net, getRoom, PeerNet, RelayNet, peerSupported, RECONNECT_T } from './net.js?v=202612142130';
 window.__started = true;
 
 // ------------------------------------------------------------------ tuning
@@ -513,10 +513,15 @@ function ownHit(s, x, y, z, r, by, dirL, kind = 0) {
 // ------------------------------------------------------------------ full sail (boost) and ramming
 // 【ブーストの長さ】 BOOST.t s on a full gauge, 【溜まる時間】 BOOST.fill s from empty, 【最高速の倍率】 BOOST.mult.
 // While the sails are full the guns are secured (no firing, no reloading) and the helm is heavier: speed costs firepower.
+// game modes. 対戦 is the classic battle (no full sail, no ramming, no streak fanfare); the others are being built.
+const MODES = { battle: { name: '対戦', ready: true, boost: false, streak: false }, race: { name: 'レース', ready: false, boost: true, streak: false }, treasure: { name: '宝の奪い合い', ready: false, boost: true, streak: true } };
+let gameMode = (() => { try { const m = localStorage.getItem('kp-mode'); return MODES[m] && MODES[m].ready ? m : 'battle'; } catch (e) { return 'battle'; } })();
+let matchMode = 'battle';   // the mode of the match being played (a guest takes the host's)
+const modeOf = () => MODES[matchMode] || MODES.battle;
 const BOOST = { t: 2.4, fill: 7, mult: 1.6, min: 0.3, turn: 0.72, acc: 2.6 };
 const isBoost = (s) => (s.own ? s.boosting : !!(s.fl & FL.boost));
 function startBoost(s) {
-  if (NO_BOOST || s.boosting || s.bst < BOOST.min || !s.alive || s.board || phase !== 'play' || holdT > 0) return false;
+  if (NO_BOOST || !modeOf().boost || s.boosting || s.bst < BOOST.min || !s.alive || s.board || phase !== 'play' || holdT > 0) return false;
   s.boosting = true; SIM.boosts++;
   if (s === me) { sfx.boost(); shake = Math.max(shake, 0.25); }
   const f = s.fwd(); splash(new THREE.Vector3(s.x - f.x * s.half, 0.2, s.z - f.z * s.half), 14);
@@ -1058,7 +1063,7 @@ function aiInput(s, dt) {
     else { o.target = away; o.thr = 0.8; }
   }
   // full sail: run down a far foe, ram one dead ahead (smart CPUs, now and then), or run away when sinking
-  if (phase === 'play' && s.bst >= BOOST.min && !s.boosting && !boarding && !s.board && !(s.unstickT > 0)) {
+  if (modeOf().boost && phase === 'play' && s.bst >= BOOST.min && !s.boosting && !boarding && !s.board && !(s.unstickT > 0)) {
     s.ramT = (s.ramT || 0) - dt;
     if (s.ramT <= 0) { s.ramT = rnd(4, 9); s.ramPlan = LV.smart && !s.npc && Math.random() < (LV.hunt ? 0.45 : 0.25) * (s.size > 1.1 ? 1.4 : 1); }
     const steerOk = Math.abs(wrap(o.target - s.h)) < 0.3, clear = !blocked(0, s.half + 6);
@@ -1133,7 +1138,7 @@ function die(s) {
   if (killer && byId(killer)) {
     const ks = byId(killer), kn = ks.name; feed(kn + ' が ' + s.name + ' を撃沈！');
     if (ks.own) ks.bst = 1;   // a sinking fills the sails again
-    const st = streak[killer] = streak[killer] && time - streak[killer].t < STREAK_T ? { n: streak[killer].n + 1, t: time } : { n: 1, t: time };
+    const st = !modeOf().streak ? { n: 1 } : streak[killer] = streak[killer] && time - streak[killer].t < STREAK_T ? { n: streak[killer].n + 1, t: time } : { n: 1, t: time };
     if (st.n >= 2) {
       const name = STREAK_NAMES[Math.min(st.n, STREAK_NAMES.length - 1)];
       if (ks === me) { banner(name, 2.2); freeze = Math.max(freeze, 0.22 + 0.08 * Math.min(st.n - 1, 3)); flashT = Math.max(flashT, 0.22); shake = Math.max(shake, 1.2); sfx.streak(st.n); burstConfetti(14 + st.n * 6); }
@@ -1565,7 +1570,7 @@ function hud(dt) {
   }
   const sb2 = $('b-special');
   if (s.ammo && phase === 'play') { sb2.hidden = false; sb2.style.setProperty('--c', AMMO[s.ammo.t].col); if (sb2.dataset.t !== s.ammo.t) { sb2.dataset.t = s.ammo.t; $('sp-ic').innerHTML = iconSVG(s.ammo.t, '#05101c'); } $('sp-name').textContent = AMMO[s.ammo.t].name; [...$('sp-pips').children].forEach((e, i) => e.classList.toggle('f', i < s.ammo.n)); } else sb2.hidden = true;
-  { const bb = $('b-boost'), on = phase === 'play' && s.alive; if (bb.hidden === on) bb.hidden = !on;
+  { const bb = $('b-boost'), on = phase === 'play' && s.alive && modeOf().boost; if (bb.hidden === on) bb.hidden = !on;
     if (on) { const g = Math.round(s.bst * 100) / 100; if (bb._g !== g) { bb._g = g; bb.style.setProperty('--g', g * 360 + 'deg'); } bb.classList.toggle('ready', !s.boosting && s.bst >= BOOST.min); bb.classList.toggle('on', s.boosting); }
     const sf = $('speedfx'), sOn = s.boosting && phase === 'play'; if (sf.classList.contains('on') !== sOn) sf.classList.toggle('on', sOn); }
   const left = Math.max(0, MATCH_TIME - matchT);
@@ -1622,7 +1627,7 @@ function publish() {
   }));
   const pr = { v: 3, q: ++pubSeq, nm: myName || '船長', tp: myType, host: isHost && mode === 'online' ? 1 : 0, rd: myReady ? 1 : 0, pg: pingOut ? pingOut.s : 0, rt: isHost ? 0 : Math.round(myRtt()), sh: phase === 'play' || phase === 'end' ? sh : [], tk: takenIds.slice(-6) };
   if (isHost && !net.p2p) { const po = {}; for (const p of net.others()) if (p.presence && p.presence.pg) po[p.peer] = p.presence.pg; pr.po = po; }
-  if (isHost) pr.g = { m: matchId, st: phase === 'lobby' ? 'lobby' : phase, seed: world.seed, n: roster.length, mt: r2(matchT), ro: roster, it: hostItems, ev, rk: phase === 'end' ? finalRk || scores().map((r) => [r.id, r.k, r.d]) : null, tw: teamWin, tk: finalTeam, ts: teamSize };
+  if (isHost) pr.g = { m: matchId, st: phase === 'lobby' ? 'lobby' : phase, seed: world.seed, n: roster.length, mt: r2(matchT), ro: roster, it: hostItems, ev, rk: phase === 'end' ? finalRk || scores().map((r) => [r.id, r.k, r.d]) : null, tw: teamWin, tk: finalTeam, ts: teamSize, md: phase === 'lobby' ? gameMode : matchMode };
   net.send(pr);
 }
 function consume() {
@@ -1698,7 +1703,7 @@ function takeOver(s, r) {
 function guestGame(g) {
   if (g.st === 'play' && g.m !== matchId) {
     if (!g.ro.some((r) => r.o === net.me)) { setLobbyNote('試合中'); return; }
-    matchId = g.m; roster = g.ro; startMatch(g.seed);
+    matchId = g.m; roster = g.ro; matchMode = MODES[g.md] ? g.md : 'battle'; startMatch(g.seed);
   }
   if (phase === 'play') {
     gRecv = g; matchT = g.mt + 0.05;
@@ -1726,6 +1731,7 @@ function clearMatch() {
   $('feed').textContent = '';
 }
 function startMatch(seed) {
+  if (mode !== 'online' || isHost) matchMode = gameMode;
   clearMatch(); finalRk = null; finalTeam = null; teamWin = -1;
   teamOn = roster.some((r) => r.tm != null);
   buildWorld(seed, roster.length);
@@ -1880,7 +1886,7 @@ function renderLobby(others) {
   if (isHost) setLobbyNote(waiting ? '全員の準備完了を待っています（あと' + waiting + '人）' : '');
   setHidden($('lobby-host'), !isHost); setHidden($('lobby-guest'), isHost); setHidden($('b-sail'), !isHost); setHidden($('b-ready'), isHost);
   setText($('lobby-size'), ts ? ts + '対' + ts : (humans + cpus) + ' SHIPS');
-  if (!isHost) { setText($('b-ready'), myReady ? '準備完了を取り消す' : '準備完了'); if ($('b-ready').classList.contains('ghost') !== myReady) $('b-ready').classList.toggle('ghost', myReady); const h = others.find((p) => p.presence && p.presence.host === 1), g = h && h.presence.g, gt = g && g.ts; setLobbyNote(!h ? 'ホスト待ち' : g && g.st !== 'lobby' ? '試合中。次の試合から参加できます' : myReady ? '準備完了！ ホストの出航を待っています' : '船を選んだら「準備完了」を押してね'); setText($('lobby-rule'), gt ? 'ルール：チーム戦 ' + gt + '対' + gt + '（チームは出航時に決まる）' : 'ルール：個人戦'); }
+  if (!isHost) { setText($('b-ready'), myReady ? '準備完了を取り消す' : '準備完了'); if ($('b-ready').classList.contains('ghost') !== myReady) $('b-ready').classList.toggle('ghost', myReady); const h = others.find((p) => p.presence && p.presence.host === 1), g = h && h.presence.g, gt = g && g.ts; setLobbyNote(!h ? 'ホスト待ち' : g && g.st !== 'lobby' ? '試合中。次の試合から参加できます' : myReady ? '準備完了！ ホストの出航を待っています' : '船を選んだら「準備完了」を押してね'); setText($('lobby-rule'), 'モード：' + (MODES[g && g.md] || MODES.battle).name + '　' + (gt ? 'ルール：チーム戦 ' + gt + '対' + gt + '（チームは出航時に決まる）' : 'ルール：個人戦')); }
 }
 // CPUs in an online match: free-for-all up to 3; a team battle fills every empty seat so both sides are even
 function lobbyCpus(humans) { return teamSize ? Math.max(0, teamSize * 2 - humans) : Math.min(cpuCount, MAX_SHIPS - humans, 3); }
@@ -1924,6 +1930,11 @@ async function enterRoom(code, host) {
   }
 }
 function genCode() { const A = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; let s = ''; for (let i = 0; i < 4; i++) s += A[(Math.random() * A.length) | 0]; return s; }
+function renderModes() {
+  for (const b of document.querySelectorAll('#modesel button')) { const m = MODES[b.dataset.md]; b.classList.toggle('on', b.dataset.md === gameMode); b.disabled = !m.ready; }
+}
+for (const b of document.querySelectorAll('#modesel button')) b.onclick = () => { if (!MODES[b.dataset.md].ready) return; sfx.click(); gameMode = b.dataset.md; try { localStorage.setItem('kp-mode', gameMode); } catch (e) { /* ok */ } renderModes(); };
+renderModes();
 $('b-solo').onclick = () => { sfx.click(); unlockAudio(); startMusic(); shipNext = 'solo'; $('ship-solo').hidden = false; $('ship-title').textContent = 'ひとりで（CPU戦）'; renderShipCards($('cards')); show('p-ship'); };
 $('b-online').onclick = () => { sfx.click(); unlockAudio(); startMusic(); show('p-online'); getRoom().then((r) => { const ok = !!r || typeof WebSocket === 'function' || peerSupported(); $('b-create').disabled = $('b-join').disabled = !ok; $('online-note').textContent = ok ? '' : 'このブラウザでは使えません'; }); };
 $('b-help').onclick = () => { sfx.click(); show('p-help'); };

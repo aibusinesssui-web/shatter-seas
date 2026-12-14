@@ -121,6 +121,11 @@
   #pad::before { content: ""; position: absolute; inset: 22px; border-radius: 50%; border: 2px dashed rgba(255,240,184,.35); }
   #pad-k { position: absolute; left: 50%; top: 50%; width: 52px; height: 52px; margin: -26px 0 0 -26px; border-radius: 50%; background: radial-gradient(circle at 40% 35%, #fff6d6, #e7b84a 55%, #a87c1a); box-shadow: 0 0 0 3px #05101c, 0 4px 0 rgba(0,0,0,.4); }
   .menu button { justify-content: flex-start; padding-left: 10px; }
+  /* which game to play: chosen first, used by ひとりで and by a room you create (guests follow the host) */
+  .modesel { display: flex; gap: 0; width: min(380px, 100%); margin: 0 auto 10px; }
+  .modesel button { flex: 1 1 0; min-height: 40px; padding: 2px 6px; font-size: 15px; white-space: nowrap; background: rgba(5,16,28,.7); color: var(--dim); box-shadow: inset 0 0 0 2px #3d5f80; clip-path: none; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.1; }
+  .modesel button.on { background: linear-gradient(180deg, #ffe08a, var(--brass) 55%, #c99a2a); color: #1a1208; box-shadow: inset 0 -3px 0 var(--brass2); }
+  .modesel button small { font-size: 10px; opacity: .8; } .modesel button:disabled { opacity: .55; cursor: default; }
   .menu button .mi { width: 38px; height: 38px; display: grid; place-items: center; background: #05101c; box-shadow: inset 0 0 0 2px var(--brass), inset 0 0 0 4px #05101c; clip-path: polygon(5px 0, calc(100% - 5px) 0, 100% 5px, 100% calc(100% - 5px), calc(100% - 5px) 100%, 5px 100%, 0 calc(100% - 5px), 0 5px); }
   .menu button .mi svg { width: 30px; height: 30px; }
   .menu button .lb { flex: 1; text-align: center; margin-right: 38px; }
@@ -257,6 +262,7 @@
       <div class="shards"><i style="left:-4%;top:58%;--c:#c8904a;--dx:-10px;--dy:6px"></i><i style="left:101%;top:30%;--c:#f2ecdc;width:8px;height:8px;--dx:12px;--dy:-6px;animation-delay:-1s"></i><i style="left:47%;top:-12%;--c:#ffd870;width:7px;height:7px;--dx:4px;--dy:-12px;animation-delay:-2s"></i><i style="left:97%;top:84%;--c:#8a5a32;--dx:10px;--dy:8px;animation-delay:-.5s"></i><i style="left:12%;top:-8%;--c:#ff7a2a;width:6px;height:6px;--dx:-6px;--dy:-10px;animation-delay:-1.6s"></i></div>
     </div>
     <div class="tag">SHATTER SEAS</div>
+    <div class="modesel" id="modesel" role="group" aria-label="モード"><button data-md="battle">対戦</button><button data-md="race">レース<small>準備中</small></button><button data-md="treasure">宝の奪い合い<small>準備中</small></button></div>
     <div class="menu">
       <button id="b-solo"><span class="mi" data-ic="solo"></span><span class="lb">ひとりで</span></button>
       <button class="alt" id="b-online"><span class="mi" data-ic="online"></span><span class="lb">オンライン</span></button>
@@ -307,8 +313,8 @@
   <div class="panel plate" id="p-help" hidden>
     <h2>あそびかた</h2>
     <div class="help">
-      <p><b>操作</b>：画面の左半分をドラッグで移動、右半分をタップで大砲（乗り込み中は連打）。遠いと帆、近いと喫水線を狙う。キーボードは矢印 / WASD、Space、特殊弾は F、帆を全開は Q。</p>
-      <p><b>帆を全開</b>：右下の「全開」で2.4秒ほど1.6倍速。その間は大砲を撃てず装填も止まり、曲がりにくい。ゲージは約7秒で満タン、撃沈すると即満タン。全開のまま船首から敵にぶつかると<b>体当たり</b>で大穴を開けて吹き飛ばす（ぶつかると減速）。短い間に続けて沈めると連続撃沈。</p>
+      <p><b>操作</b>：画面の左半分をドラッグで移動、右半分をタップで大砲（乗り込み中は連打）。遠いと帆、近いと喫水線を狙う。キーボードは矢印 / WASD、Space、特殊弾は F。</p>
+      <p><b>モード</b>：タイトル画面で選ぶ。今遊べるのは「対戦」。「レース」「宝の奪い合い」は準備中。オンラインではホストのモードで遊ぶ。</p>
       <p><b>勝敗</b>：3分間の撃沈数。沈んでもすぐ復活。</p>
       <p><b>大砲</b>：撃たれて壊れた砲は撃てない（片舷が全滅すると警告が出る）。木材を拾うと大砲から優先して直る。バフは16秒続く。</p>
       <p><b>耐久</b>：上のゲージが0で沈没。船体が壊れたり浸水したりすると減る。浸水しているほど受けるダメージが増える（満水近くで最大1.8倍）。近くに敵がいない状態で1.5秒被弾しないと乗組員が喫水線の穴の応急修理と排水を始める。乗り込み中は浸水が1/3に遅くなり、ほかの船からのダメージは半分。</p>
@@ -334,7 +340,7 @@
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js" } }
 </script>
-<script type="module" src="js/main.js?v=202612142000"></script>
+<script type="module" src="js/main.js?v=202612142130"></script>
 <script>
   setTimeout(function () { if (!window.__started) { var e = document.getElementById('err'); e.style.display = 'flex'; e.textContent = '3D描画を開始できませんでした。通信状態を確かめて、もう一度開いてください。'; } }, 15000);
 </script>
