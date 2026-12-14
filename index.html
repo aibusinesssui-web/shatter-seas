@@ -69,6 +69,8 @@
   .chip { --c: #fff; display: grid; grid-template-columns: auto auto 1fr; gap: 5px; align-items: center; font-size: 12px; color: var(--c); }
   .chip span { padding: 0 4px; border: 1px solid var(--c); background: rgba(0,0,0,.35); }
   .chip i { height: 4px; background: var(--c); box-shadow: 0 0 6px var(--c); }
+  #racepos { position: fixed; left: 50%; top: 74px; transform: translateX(-50%); font-size: 20px; color: #fff6c8; padding: 2px 14px 3px; white-space: nowrap; pointer-events: none; }
+  body.race-mode .tmrow { display: none; }
   #ping { position: fixed; left: 50%; top: 50px; transform: translateX(-50%); font-size: 12px; padding: 1px 8px; background: rgba(5, 16, 28, .65); pointer-events: none; }
   #timer { position: fixed; left: 50%; top: 8px; transform: translateX(-50%); font-size: 22px; color: var(--brass3); padding: 4px 18px 5px; }
   #rside { position: fixed; right: 8px; top: 8px; display: grid; gap: 6px; justify-items: end; }
@@ -210,7 +212,7 @@
   @media (orientation: portrait) and (pointer: coarse) { #rotate { display: flex; } }
   @media (max-height: 460px) {
     #me { width: 150px; padding: 6px 10px 8px; gap: 2px; font-size: 11px; } .bar { height: 6px; } #me-name { font-size: 12px; }
-    #board { font-size: 11px; min-width: 110px; padding: 6px 10px; } #timer { font-size: 16px; padding: 2px 12px; } #ping { top: 36px; font-size: 11px; }
+    #board { font-size: 11px; min-width: 110px; padding: 6px 10px; } #timer { font-size: 16px; padding: 2px 12px; } #ping { top: 36px; font-size: 11px; } #racepos { top: 56px; font-size: 15px; padding: 1px 10px; }
     #minimap { width: 120px; } #b-special { width: 84px; height: 84px; } #b-boost { right: 112px; bottom: 16px; width: 64px; height: 64px; } #b-boost b { font-size: 15px; }
     .panel { padding: 10px 14px 12px; } .card .pv { aspect-ratio: auto; height: 46px; object-fit: contain; } .stat { margin-top: 0; }
     .tag { margin: 8px 0 12px; } .menu button { min-height: 44px; font-size: 16px; } 
@@ -242,6 +244,7 @@
   </div>
   <div id="timer" class="plate num">3:00</div>
   <div id="ping" class="num" hidden>Ping ---</div>
+  <div id="racepos" class="plate num" hidden></div>
   <div id="rside"><div id="mm" class="plate"><canvas id="minimap" width="150" height="100"></canvas></div><div id="board" class="plate"></div></div>
   <div id="feed"></div>
   <div id="boardbox" class="plate"><div id="tug-v">互角！</div><div class="tug"><u id="tap-me" style="width:50%"></u><span class="mark">勝ち</span></div><div class="tug-n"><b id="tug-me" class="num">0</b><span id="tap-left">右側を連打！</span><b id="tug-op" class="num">0</b></div></div>
@@ -262,7 +265,7 @@
       <div class="shards"><i style="left:-4%;top:58%;--c:#c8904a;--dx:-10px;--dy:6px"></i><i style="left:101%;top:30%;--c:#f2ecdc;width:8px;height:8px;--dx:12px;--dy:-6px;animation-delay:-1s"></i><i style="left:47%;top:-12%;--c:#ffd870;width:7px;height:7px;--dx:4px;--dy:-12px;animation-delay:-2s"></i><i style="left:97%;top:84%;--c:#8a5a32;--dx:10px;--dy:8px;animation-delay:-.5s"></i><i style="left:12%;top:-8%;--c:#ff7a2a;width:6px;height:6px;--dx:-6px;--dy:-10px;animation-delay:-1.6s"></i></div>
     </div>
     <div class="tag">SHATTER SEAS</div>
-    <div class="modesel" id="modesel" role="group" aria-label="モード"><button data-md="battle">対戦</button><button data-md="race">レース<small>準備中</small></button><button data-md="treasure">宝の奪い合い<small>準備中</small></button></div>
+    <div class="modesel" id="modesel" role="group" aria-label="モード"><button data-md="battle">対戦</button><button data-md="race">レース<small>3周</small></button><button data-md="treasure">宝の奪い合い<small>準備中</small></button></div>
     <div class="menu">
       <button id="b-solo"><span class="mi" data-ic="solo"></span><span class="lb">ひとりで</span></button>
       <button class="alt" id="b-online"><span class="mi" data-ic="online"></span><span class="lb">オンライン</span></button>
@@ -274,7 +277,7 @@
     <h2 id="ship-title">船をえらぶ</h2>
     <div class="cards" id="cards"></div>
     <div id="ship-solo">
-      <div class="row"><span>ルール</span><span class="tmsel"><button data-tm="0">個人戦</button><button data-tm="2">チーム 2対2</button><button data-tm="3">チーム 3対3</button></span></div>
+      <div class="row tmrow"><span>ルール</span><span class="tmsel"><button data-tm="0">個人戦</button><button data-tm="2">チーム 2対2</button><button data-tm="3">チーム 3対3</button></span></div>
       <div class="row"><span>CPU</span><button class="sm ghost" id="cpu-minus">－</button><b id="cpu-n" class="num" style="font-weight:400;font-size:22px;min-width:1.5em">2</b><button class="sm ghost" id="cpu-plus">＋</button><span class="lvsel"><button data-lv="0">よわい</button><button data-lv="1">ふつう</button><button data-lv="2">つよい</button></span></div>
       <div class="row"><button class="ghost" id="b-ship-back">もどる</button><button id="b-go">出航</button></div>
     </div>
@@ -293,7 +296,7 @@
     <div class="cards" id="lobby-cards" style="margin-top:8px"></div>
     <div id="lobby-list"></div>
     <div id="lobby-host">
-      <div class="row"><span>ルール</span><span class="tmsel"><button data-tm="0">個人戦</button><button data-tm="2">チーム 2対2</button><button data-tm="3">チーム 3対3</button></span></div>
+      <div class="row tmrow"><span>ルール</span><span class="tmsel"><button data-tm="0">個人戦</button><button data-tm="2">チーム 2対2</button><button data-tm="3">チーム 3対3</button></span></div>
       <div class="row"><span>CPU</span><button class="sm ghost" id="lcpu-minus">－</button><b id="lobby-cpu" class="num" style="font-weight:400;font-size:22px;min-width:1.5em">2</b><button class="sm ghost" id="lcpu-plus">＋</button><span class="lvsel"><button data-lv="0">よわい</button><button data-lv="1">ふつう</button><button data-lv="2">つよい</button></span><span class="num" id="lobby-size" style="color:var(--dim)"></span></div>
     </div>
     <div id="lobby-guest" hidden>
@@ -314,7 +317,8 @@
     <h2>あそびかた</h2>
     <div class="help">
       <p><b>操作</b>：画面の左半分をドラッグで移動、右半分をタップで大砲（乗り込み中は連打）。遠いと帆、近いと喫水線を狙う。キーボードは矢印 / WASD、Space、特殊弾は F。</p>
-      <p><b>モード</b>：タイトル画面で選ぶ。今遊べるのは「対戦」。「レース」「宝の奪い合い」は準備中。オンラインではホストのモードで遊ぶ。</p>
+      <p><b>モード</b>：タイトル画面で選ぶ。オンラインではホストのモードで遊ぶ。「宝の奪い合い」は準備中。</p>
+      <p><b>レース</b>：光る柱のゲートを順番にくぐって3周。水面の矢印が次のゲートを指す。Q（スマホは「全開」ボタン）で帆を全開にして加速。全開のまま体当たりすると相手に穴があく。大砲も撃てる。沈んでも最後のゲートからすぐ復帰。レースでは船ごとの速さの差が小さくなる（耐久や火力の差はそのまま）。</p>
       <p><b>勝敗</b>：3分間の撃沈数。沈んでもすぐ復活。</p>
       <p><b>大砲</b>：撃たれて壊れた砲は撃てない（片舷が全滅すると警告が出る）。木材を拾うと大砲から優先して直る。バフは16秒続く。</p>
       <p><b>耐久</b>：上のゲージが0で沈没。船体が壊れたり浸水したりすると減る。浸水しているほど受けるダメージが増える（満水近くで最大1.8倍）。近くに敵がいない状態で1.5秒被弾しないと乗組員が喫水線の穴の応急修理と排水を始める。乗り込み中は浸水が1/3に遅くなり、ほかの船からのダメージは半分。</p>
@@ -340,7 +344,7 @@
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js" } }
 </script>
-<script type="module" src="js/main.js?v=202612142130"></script>
+<script type="module" src="js/main.js?v=202612142330"></script>
 <script>
   setTimeout(function () { if (!window.__started) { var e = document.getElementById('err'); e.style.display = 'flex'; e.textContent = '3D描画を開始できませんでした。通信状態を確かめて、もう一度開いてください。'; } }, 15000);
 </script>
