@@ -35,6 +35,8 @@
   .slabel b { font-weight: 400; display: block; }
   .slabel i { display: block; width: 46px; height: 4px; margin: 2px auto 0; background: #23170f; box-shadow: 0 0 0 1px var(--deep); }
   .slabel u { display: block; height: 100%; background: #9be86a; text-decoration: none; }
+  .slabel.lost { opacity: .75; }
+  .slabel.lost::after { content: '通信中断'; display: block; margin: 2px auto 0; padding: 1px 5px; width: max-content; background: #3a3f4a; color: #ffd0a0; font-size: 11px; text-shadow: none; box-shadow: 0 0 0 1px var(--deep); }
   .slabel.bounty::before { content: '賞金首 +2'; display: block; margin: 0 auto 2px; padding: 1px 5px; width: max-content; background: #ffd23a; color: #2a1a08; font-size: 11px; text-shadow: none; box-shadow: 0 0 0 1px var(--deep); animation: bty 1s steps(2) infinite; }
   @keyframes bty { 50% { background: #ff9a2a; } }
   .ilabel { position: absolute; left: 0; top: 0; display: flex; align-items: center; gap: 4px; font-size: 12px; padding: 2px 6px 2px 3px; background: rgba(5, 16, 28, .85); border: 1px solid currentColor; white-space: nowrap; }
@@ -295,6 +297,7 @@
       <p><b>拾う</b>：木材で修理。光の柱の樽はバフ（連射・火薬・追い風・修理・鉄壁・遠眼鏡）、木箱は特殊弾（炸裂・鎖・火炎・散弾・穿孔／右下で発射）。</p>
       <p><b>順位</b>：撃破数が多い順。同じなら沈んだ回数が少ない方が上。</p>
       <p><b>チーム戦</b>：ルールで「2対2」「3対3」を選ぶと、青チームと赤チームに分かれて戦う。ひとりで遊ぶときはCPUの味方と組む。オンラインではホストが選び、参加者が交互に青・赤に分かれ、空いた席はCPUが埋める。チームの撃沈数の合計が多い方が勝ち（同じなら沈んだ回数が少ない方、それも同じなら残っている船の耐久の合計が多い方）。味方の弾は当たらず、味方とは乗り込みにならない。賞金首はなし。</p>
+      <p><b>通信が途切れたとき</b>：自動でつなぎ直し、20秒以内なら同じ船のまま続けられる。途切れている船は点滅して「通信中断」と出て、その間は弾が当たらず、攻撃も乗り込みもできない。15秒たっても戻らない船は、その試合の残りをCPUが操縦する（本人は次の試合から復帰）。</p>
       <p><b>賞金首</b>：2位に3キル以上差をつけたトップは賞金首になり、沈めると+2。上位2隻がそろって3位に3キル以上差をつけたときは2隻とも賞金首（+2は3位以下が沈めたときだけ）。</p>
       <p><b>乗り込み</b>：船体どうしが触れるほど横に並び（向きの差が50°くらいまで）、両方とも減速しているか、同じくらいの速さで並走していると連打勝負。勝てば修理（たまった水も半分すぐ抜ける）・バフ2つ（18秒）・特殊弾2発（持っている特殊弾があればその弾が2発増える）。負けると甲板に被弾し5秒間遅くなる。すれ違いでは起きない。同じ相手とは決着後12秒、途中で離れたら4秒は再び乗り込めない。</p>
       <p><b>射程</b>：船ごとに届く距離が違う。届かない弾は手前に落ちる。</p>
@@ -313,7 +316,7 @@
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js" } }
 </script>
-<script type="module" src="js/main.js?v=202612141530"></script>
+<script type="module" src="js/main.js?v=202612141700"></script>
 <script>
   setTimeout(function () { if (!window.__started) { var e = document.getElementById('err'); e.style.display = 'flex'; e.textContent = '3D描画を開始できませんでした。通信状態を確かめて、もう一度開いてください。'; } }, 15000);
 </script>

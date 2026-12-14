@@ -46,27 +46,58 @@ export class Net {
 // game's own Cloudflare relay (relay/relay.js: a Worker + one Durable Object per room). Works on any network, so it is
 // the first choice outside claude.ai; PeerNet below is only the fallback when the relay cannot be reached.
 const RELAY_URL = 'wss://shatter-seas-relay.chill1720.workers.dev';
+export const RECONNECT_T = 20;   // seconds a dropped link keeps trying to come back before giving up
+const newKey = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (x) => x.toString(16).padStart(2, '0')).join('');
 export class RelayNet {
-  constructor() { this.ws = null; this.pres = new Map(); this.peers = []; this.me = null; this.connected = false; this.isHost = false; this.mine = {}; this.onPeers = null; this.p2p = true; this.relay = true; this.rtt = null; this.rttAt = 0; }
+  constructor() { this.ws = null; this.pres = new Map(); this.peers = []; this.me = null; this.connected = false; this.isHost = false; this.mine = {}; this.onPeers = null; this.onLost = null; this.p2p = true; this.relay = true; this.rtt = null; this.rttAt = 0; this.key = newKey(); this.left = false; this.reconnecting = false; this.heardAt = 0; this.wd = null; }
   get nr() { return this.ws && this.ws.readyState === 1 ? this.ws : null; }
+  // the secret key makes the relay hand out the same id on every connect, so after a drop this device comes back as itself
+  open() { return new WebSocket(RELAY_URL + '/room/' + this.code + '?role=' + (this.isHost ? 'host' : 'guest') + '&k=' + this.key); }
   join(code, host) {
-    this.isHost = host;
+    this.isHost = host; this.code = code.toLowerCase();
     return new Promise((res, rej) => {
       let ws;
-      try { ws = new WebSocket(RELAY_URL + '/room/' + code.toLowerCase() + '?role=' + (host ? 'host' : 'guest')); } catch (e) { rej({ code: 'relay-down' }); return; }
+      try { ws = this.open(); } catch (e) { rej({ code: 'relay-down' }); return; }
       this.ws = ws;
       const to = setTimeout(() => { rej({ code: 'relay-timeout' }); try { ws.close(); } catch (e) { /* gone */ } }, 8000);
       ws.onmessage = (e) => {
         let m; try { m = JSON.parse(e.data); } catch (er) { return; }
-        if (m && m.t === 'hello' && !this.me) { clearTimeout(to); this.me = String(m.me); this.connected = true; this.rebuild(); res(); }
+        this.heardAt = performance.now();
+        if (m && m.t === 'hello' && !this.me) { clearTimeout(to); this.me = String(m.me); this.connected = true; this.rebuild(); this.watch(); res(); }
         else this.onData(m);
       };
       ws.onclose = (e) => {
         clearTimeout(to);
         if (!this.me) { rej({ code: e.code === 4001 ? 'unavailable-id' : e.code === 4004 ? 'peer-unavailable' : e.code === 4003 ? 'room-full' : 'relay-down' }); return; }
-        this.connected = false; this.pres.clear(); this.rebuild();
+        if (ws === this.ws) this.dropped();
       };
     });
+  }
+  // a link that went quiet while others are in the room is treated as dropped (a phone back from the background can
+  // hold a socket that looks open but is dead)
+  watch() {
+    clearInterval(this.wd);
+    this.wd = setInterval(() => { if (this.connected && this.pres.size && performance.now() - this.heardAt > 4000) { const w = this.ws; this.dropped(); try { w.close(); } catch (e) { /* gone */ } } }, 1000);
+  }
+  dropped() {
+    if (this.left || this.reconnecting) return;
+    this.connected = false; this.reconnecting = true; this.dropAt = performance.now(); this.ws = null;
+    this.rebuild(); this.retry();
+  }
+  retry() {
+    if (this.left) return;
+    if (performance.now() - this.dropAt > RECONNECT_T * 1000) { this.reconnecting = false; this.pres.clear(); this.rebuild(); if (this.onLost) this.onLost(); return; }
+    let ws; try { ws = this.open(); } catch (e) { setTimeout(() => this.retry(), 1500); return; }
+    this.ws = ws; let done = false;
+    const fail = () => { if (done) return; done = true; if (ws === this.ws) { this.ws = null; setTimeout(() => this.retry(), 1500); } };
+    const to = setTimeout(() => { fail(); try { ws.close(); } catch (e) { /* gone */ } }, 5000);
+    ws.onmessage = (e) => {
+      let m; try { m = JSON.parse(e.data); } catch (er) { return; }
+      this.heardAt = performance.now();
+      if (m && m.t === 'hello') { clearTimeout(to); done = true; this.me = String(m.me); this.connected = true; this.reconnecting = false; this.pres.clear(); this.rebuild(); }
+      else this.onData(m);
+    };
+    ws.onclose = () => { clearTimeout(to); if (!done) fail(); else if (ws === this.ws) this.dropped(); };
   }
   onData(m) {
     if (!m || typeof m !== 'object' || typeof m.t !== 'string') return;
@@ -83,7 +114,7 @@ export class RelayNet {
   others() { return this.peers.filter((p) => !p.sameTab); }
   send(obj) { this.mine = obj; if (this.peers[0]) this.peers[0].presence = obj; this.raw({ t: 'p', p: obj }); }   // must start with {"t":"p" (the relay's fast path)
   ping() { if (!this.isHost) this.raw({ t: 'ping', s: performance.now() }); }
-  leave() { try { if (this.ws) this.ws.close(1000); } catch (e) { /* gone */ } this.ws = null; this.pres.clear(); this.peers = []; this.connected = false; }
+  leave() { this.left = true; clearInterval(this.wd); try { if (this.ws) this.ws.close(1000); } catch (e) { /* gone */ } this.ws = null; this.pres.clear(); this.peers = []; this.connected = false; this.reconnecting = false; }
 }
 
 // ------------------------------------------------------------------ PeerNet: the same interface over WebRTC (PeerJS),
@@ -122,11 +153,11 @@ export async function iceServers() {
 export const hasRelay = () => !!iceCache;
 
 export class PeerNet {
-  constructor() { this.peer = null; this.conns = new Map(); this.pres = new Map(); this.peers = []; this.me = null; this.connected = false; this.isHost = false; this.hostConn = null; this.mine = {}; this.onPeers = null; this.p2p = true; }
+  constructor() { this.peer = null; this.conns = new Map(); this.pres = new Map(); this.peers = []; this.me = null; this.connected = false; this.isHost = false; this.hostConn = null; this.mine = {}; this.onPeers = null; this.onLost = null; this.p2p = true; this.left = false; this.reconnecting = false; }
   get nr() { return this.peer; }
   async join(code, host) {
     const [Peer, ice] = await Promise.all([loadPeerLib(), iceServers()]);
-    this.isHost = host;
+    this.isHost = host; this.code = code;
     const opts = { config: { iceServers: ice } };
     const peer = host ? new Peer(hostId(code), opts) : new Peer(opts);
     this.peer = peer;
@@ -156,9 +187,20 @@ export class PeerNet {
     c.on('close', () => {
       this.conns.delete(c.peer);
       if (this.isHost) { this.pres.delete(c.peer); this.broadcast({ t: 'bye', peer: c.peer }); }
-      else { this.connected = false; this.pres.clear(); }
+      else if (c === this.hostConn && !this.left) { this.connected = false; this.reconnecting = true; this.dropAt = performance.now(); this.retry(); }
       this.rebuild();
     });
+  }
+  // a guest whose link to the host broke dials the host again with the same peer (so the same id) for a while
+  retry() {
+    if (this.left || !this.peer || this.peer.destroyed) { this.reconnecting = false; return; }
+    if (performance.now() - this.dropAt > RECONNECT_T * 1000) { this.reconnecting = false; this.pres.clear(); this.rebuild(); if (this.onLost) this.onLost(); return; }
+    try { if (this.peer.disconnected) this.peer.reconnect(); } catch (e) { /* retried below */ }
+    let c; try { c = this.peer.connect(hostId(this.code), { reliable: true, serialization: 'json' }); } catch (e) { setTimeout(() => this.retry(), 2000); return; }
+    let done = false;
+    const to = setTimeout(() => { if (!done) { done = true; try { c.close(); } catch (e) { /* gone */ } this.retry(); } }, 6000);
+    c.on('open', () => { if (done) return; done = true; clearTimeout(to); this.hostConn = c; this.pres.clear(); this.adopt(c); this.connected = true; this.reconnecting = false; this.rebuild(); });
+    c.on('error', () => { if (done) return; done = true; clearTimeout(to); setTimeout(() => this.retry(), 1500); });
   }
   onData(c, m) {
     if (!m || typeof m !== 'object' || typeof m.t !== 'string') return;
@@ -184,5 +226,5 @@ export class PeerNet {
     if (this.isHost) this.broadcast({ t: 'p', peer: this.me, p: obj });
     else if (this.hostConn && this.hostConn.open) { try { this.hostConn.send({ t: 'p', p: obj }); } catch (e) { /* closing */ } }
   }
-  leave() { try { if (this.peer) this.peer.destroy(); } catch (e) { /* gone */ } this.peer = null; this.conns.clear(); this.pres.clear(); this.peers = []; this.connected = false; }
+  leave() { this.left = true; try { if (this.peer) this.peer.destroy(); } catch (e) { /* gone */ } this.peer = null; this.conns.clear(); this.pres.clear(); this.peers = []; this.connected = false; this.reconnecting = false; }
 }

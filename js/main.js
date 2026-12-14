@@ -4,10 +4,10 @@
 // with the same seeds, so a ship breaks the same way everywhere. Each device sails its own ship(s); the room's
 // creator (the host) also runs the CPUs, the clock, the map seed, the floating buffs and the sea's threats.
 import * as THREE from 'three';
-import { Grid, hash3, rng, meshGrid } from './voxel.js?v=202612141530';
-import { TYPES, TYPE_KEYS, buildShip, SHIP_HEX, WORLD_HEX, CREWS, GLOW_IDS, buildIsland, buildRock, buildTentacle, buildBarrel, buildCrate, VI } from './designs.js?v=202612141530';
-import { sfx, unlockAudio, startMusic, setMusic, musicIsOn, setMood, musicState } from './audio.js?v=202612141530';
-import { Net, getRoom, PeerNet, RelayNet, peerSupported } from './net.js?v=202612141530';
+import { Grid, hash3, rng, meshGrid } from './voxel.js?v=202612141700';
+import { TYPES, TYPE_KEYS, buildShip, SHIP_HEX, WORLD_HEX, CREWS, GLOW_IDS, buildIsland, buildRock, buildTentacle, buildBarrel, buildCrate, VI } from './designs.js?v=202612141700';
+import { sfx, unlockAudio, startMusic, setMusic, musicIsOn, setMood, musicState } from './audio.js?v=202612141700';
+import { Net, getRoom, PeerNet, RelayNet, peerSupported, RECONNECT_T } from './net.js?v=202612141700';
 window.__started = true;
 
 // ------------------------------------------------------------------ tuning
@@ -358,7 +358,7 @@ const meta = {};                            // per ship id, across respawns: nam
 let teamSize = 0, teamOn = false;
 const teamOf = (s) => { const m = meta[s.id]; return m && m.team != null ? m.team : null; };
 const ally = (a, b) => { const t = teamOf(a); return t != null && t === teamOf(b); };
-const foeOk = (s, o) => o !== s && o.alive && !(s.npc && o.npc) && !ally(s, o);   // the navy patrol does not fight itself, teammates never fight
+const foeOk = (s, o) => o !== s && o.alive && !o.stale && !(s.npc && o.npc) && !ally(s, o);   // the navy patrol does not fight itself, teammates never fight
 class Ship {
   constructor(o) {
     Object.assign(this, { id: o.id, type: o.type, crew: o.crew, name: o.name, own: o.own, cpu: !!o.cpu, npc: !!o.npc, ep: o.ep || 0 });
@@ -787,7 +787,7 @@ function updateEvents(dt) {
 }
 
 // ------------------------------------------------------------------ boarding: side by side and slow -> grapple, mash to win
-function pairOk(s, o) { return o !== s && o.alive && !ally(s, o) && !(s.boardCd[o.id] > matchT); }
+function pairOk(s, o) { return o !== s && o.alive && !o.stale && !ally(s, o) && !(s.boardCd[o.id] > matchT); }
 const boardMult = (s) => (s.st.board || 1) * (s.board && s.board.init ? 1.2 : 1);
 const BOARD_T = 2.6;   // seconds of mashing in a boarding fight
 const BOARD_REST = 5;   // seconds after any boarding before that ship can be grappled again (stops chain boardings in a crowd)
@@ -1219,8 +1219,12 @@ function update(dt) {
   updateBattles(dt); if (lastBoard) { lastBoard.t -= dt; if (lastBoard.t <= 0) lastBoard = null; }
   updateSeaShips(); updateBalls(dt); updateFallers(dt); updatePlanks(dt); updateItems(dt); updateParticles(dt);
 }
+// a ship whose owner has sent nothing new for a while has lost its link: it blinks, shows 「通信中断」, and is out of
+// the fight (balls pass through, nobody aims at or boards it) until its owner is back or the host hands it to a CPU
+const STALE_T = 1.5, TAKEOVER_T = 15;
 function remoteShip(s, dt) {
   const n = s.net; if (!n) return;
+  s.stale = phase === 'play' && !!net && net.connected !== false && !net.reconnecting && (performance.now() - Math.max(n.at, linkBackAt)) / 1000 > STALE_T;
   const age = Math.min(0.5, (performance.now() - n.at) / 1000 + (n.lat || 0)), k = Math.min(1, dt * 12);   // time since the data left its owner: since it arrived, plus the link delay
   const tx = n.x + Math.cos(n.h) * n.v * age, tz = n.z - Math.sin(n.h) * n.v * age;
   s.x += (tx - s.x) * k; s.z += (tz - s.z) * k; s.h = wrap(s.h + wrap(n.h - s.h) * k); s.v = n.v; s.turn = n.turn;
@@ -1249,7 +1253,7 @@ function stepBall(b, dt, ff = false) {
   for (let k = 0; k < 3 && !b.dead; k++) {
     b.p.addScaledVector(b.v, dt / 3); b.v.y -= G * dt / 3;
     for (const s of ships) {
-      if (s.id === b.owner || !s.alive || (s.npc && b.ship && b.ship.npc) || (b.ship && ally(s, b.ship)) || Math.hypot(b.p.x - s.x, b.p.z - s.z) > s.half + 2) continue;
+      if (s.id === b.owner || !s.alive || s.stale || (s.npc && b.ship && b.ship.npc) || (b.ship && ally(s, b.ship)) || Math.hypot(b.p.x - s.x, b.p.z - s.z) > s.half + 2) continue;
       const lp = s.local(b.p), [vx, vy, vz] = s.toVox(lp), g = s.grid;
       if (g.get(vx, vy, vz) || g.get(vx + 1, vy, vz) || g.get(vx - 1, vy, vz) || g.get(vx, vy, vz + 1) || g.get(vx, vy, vz - 1) || g.get(vx, vy + 1, vz)) {
         b.dead = true; if (HIT_HOOK) HIT_HOOK(b.owner, s.id);
@@ -1372,6 +1376,8 @@ function updateLabels() {
     tmpV.set(s.x, 6.5 + s.size * 2, s.z).project(camera);
     s.label.style.transform = `translate(${((tmpV.x + 1) / 2 * innerWidth) | 0}px, ${((1 - tmpV.y) / 2 * innerHeight) | 0}px) translate(-50%, -100%)`;
     s.label._fill.style.width = (s.hp() * 100).toFixed(0) + '%';
+    if (s.label.classList.contains('lost') !== !!s.stale) s.label.classList.toggle('lost', !!s.stale);
+    s.group.visible = !s.stale || performance.now() % 600 < 380;
   }
 }
 let toastT = 0, bannerT = 0, hudBuffKey = '', hudBoardKey = '', mmT = 0;
@@ -1521,7 +1527,7 @@ function pingHud() {
   if (rtt == null || performance.now() - at > 4000) { e.textContent = 'Ping ---'; e.style.color = '#9fb3c8'; return; }
   const ms = Math.round(rtt); e.textContent = 'Ping ' + ms + 'ms'; e.style.color = ms < 80 ? '#7dff9a' : ms < 150 ? '#ffd85a' : '#ff8a7a';
 }
-let sawHost = false, hostGoneT = 0, lobbyT = 0, net = null, hostItems = [], claimed = new Set(), roster = [], matchId = 0, lastSend = 0, gRecv = null, hostPeer = null;
+let pubSeq = 0, linkBackAt = 0, hostQ = null, hostHeardAt = 0, lostNoteT = 0, sawHost = false, hostGoneT = 0, lobbyT = 0, net = null, hostItems = [], claimed = new Set(), roster = [], matchId = 0, lastSend = 0, gRecv = null, hostPeer = null;
 let myName = '', myType = 'brig', cpuCount = 2, cpuLevel = 1, myReady = false;   // myReady: a guest's 準備完了 in the lobby
 try { myName = localStorage.getItem('kp-name') || ''; myType = localStorage.getItem('kp-type') || 'brig'; } catch (e) { /* storage may be off */ }
 if (!TYPES[myType]) myType = 'brig';
@@ -1531,7 +1537,7 @@ function publish() {
     i: s.id, e: s.ep, s: [r2(s.x), r2(s.z), r2(s.h), r2(s.v), r2(s.sink), r2(s.roll), r2(s.list), s.alive ? 1 : 0, r2(s.turn), Math.round(s.hullFrac() * 1000), flagsOf(s)],
     o: s.ops.slice(-8), vo: s.vols.slice(-2), kc: meta[s.id] ? meta[s.id].kc : {}, bt: s.board ? [s.board.with, s.board.taps] : s.lastTaps && matchT - s.lastTaps.t < 2 ? [s.lastTaps.with, s.lastTaps.taps, s.lastTaps.win ? 1 : 0] : null
   }));
-  const pr = { v: 3, nm: myName || '船長', tp: myType, host: isHost && mode === 'online' ? 1 : 0, rd: myReady ? 1 : 0, pg: pingOut ? pingOut.s : 0, rt: isHost ? 0 : Math.round(myRtt()), sh: phase === 'play' || phase === 'end' ? sh : [], tk: takenIds.slice(-6) };
+  const pr = { v: 3, q: ++pubSeq, nm: myName || '船長', tp: myType, host: isHost && mode === 'online' ? 1 : 0, rd: myReady ? 1 : 0, pg: pingOut ? pingOut.s : 0, rt: isHost ? 0 : Math.round(myRtt()), sh: phase === 'play' || phase === 'end' ? sh : [], tk: takenIds.slice(-6) };
   if (isHost && !net.p2p) { const po = {}; for (const p of net.others()) if (p.presence && p.presence.pg) po[p.peer] = p.presence.pg; pr.po = po; }
   if (isHost) pr.g = { m: matchId, st: phase === 'lobby' ? 'lobby' : phase, seed: world.seed, n: roster.length, mt: r2(matchT), ro: roster, it: hostItems, ev, rk: phase === 'end' ? finalRk || scores().map((r) => [r.id, r.k, r.d]) : null, tw: teamWin, tk: finalTeam, ts: teamSize };
   net.send(pr);
@@ -1542,8 +1548,17 @@ function consume() {
   const host = others.find((p) => p.presence && p.presence.host === 1);
   hostPeer = host ? host.peer : null;
   if (!isHost) {
-    if (host) { sawHost = true; hostGoneT = 0; }
-    else if (sawHost && (phase === 'play' || phase === 'lobby' || phase === 'end')) { hostGoneT += 1 / 60; if (hostGoneT > 4) { leaveToMenu('ホストが部屋を抜けました。'); return; } }
+    const now = performance.now();
+    if (host && host.presence.q !== hostQ) { hostQ = host.presence.q; hostHeardAt = now; }
+    const hostLive = host && (host.presence.q == null || now - hostHeardAt < STALE_T * 1000);   // present AND still sending (a phone in the background keeps its seat but goes quiet)
+    if (net.reconnecting) { hostGoneT = 0; if (now > lostNoteT) { lostNoteT = now + 1000; toast('通信が途切れました　再接続中…', '#ffb070'); } }
+    else if (hostLive) { sawHost = true; hostGoneT = 0; }
+    else if (sawHost && (phase === 'play' || phase === 'lobby' || phase === 'end')) {
+      if (!hostGoneT) hostGoneT = now;
+      // the host gets as long as a dropped link keeps retrying; a host that is still in the room but silent, a little longer
+      if (now - hostGoneT > (host ? 30 : RECONNECT_T + 2) * 1000) { leaveToMenu(host ? 'ホストからの通信が止まったままです。' : 'ホストとの通信が切れました。'); return; }
+      if (now > lostNoteT && now - hostGoneT > 1000) { lostNoteT = now + 1000; toast('ホストの通信が途切れています…', '#ffb070'); }
+    }
     if (host && host.presence.g) guestGame(host.presence.g);
     if (host && pingOut && host.presence.po && host.presence.po[net.me] === pingOut.s) { const r = performance.now() - pingOut.at; pingRtt = pingRtt == null ? r : pingRtt * 0.7 + r * 0.3; pingAt = performance.now(); pingOut = null; }
   } else {
@@ -1552,16 +1567,26 @@ function consume() {
   if (phase === 'lobby') { lobbyT -= 1 / 60; if (lobbyT <= 0) { lobbyT = 0.4; renderLobby(others); } }
   if (phase !== 'play' && phase !== 'end') return;
   for (const s of ships.slice()) if (!s.own && !roster.some((r) => r.i === s.id)) removeShip(s, true);
+  if (net.reconnecting || net.connected === false) linkBackAt = performance.now();   // my own outage: nobody else counts as gone for it
+  if (isHost && phase === 'play') for (const r of roster) {   // a captain silent for too long: a CPU takes the helm for the rest of the match
+    if (!r.o || r.o === net.me) continue;
+    const s = byId(r.i);
+    if (s && !s.own && s.net && (performance.now() - Math.max(s.net.at, linkBackAt)) / 1000 > TAKEOVER_T) takeOver(s, r);
+  }
   for (const p of others) for (const sh of (p.presence && p.presence.sh) || []) {
     const lat = linkDelay(p.presence.host === 1, +p.presence.rt || 0);
-    if (!roster.some((r) => r.i === sh.i)) continue;
+    const r0 = roster.find((r) => r.i === sh.i);
+    if (!r0) continue;
+    if (r0.o ? r0.o !== p.peer : p.presence.host !== 1) continue;   // only the ship's owner speaks for it (CPU ships: the host), so a seat the host took over is not pulled back by its old owner's last words
     let s = byId(sh.i);
     if (s && s.own) continue;
+    if (s && s.ep === sh.e && p.presence.q != null && s.srcQ === p.presence.q) continue;   // nothing new from this sender since the last frame
+    if (s) s.srcQ = p.presence.q;
     if (!s || s.ep !== sh.e) {
       const r = roster.find((x) => x.i === sh.i);
       if (!TYPES[r.tp]) continue;
       const n = new Ship({ id: sh.i, type: r.tp, crew: r.c, name: r.nm, own: false, npc: !!r.npc, ep: sh.e, x: sh.s[0], z: sh.s[1], h: sh.s[2] });
-      n.applied = 0; n.seenVol = Math.max(0, ...(sh.vo || []).map((v) => v[0]));
+      n.applied = 0; n.seenVol = Math.max(0, ...(sh.vo || []).map((v) => v[0])); n.srcQ = p.presence.q;
       if (s) { ships[ships.indexOf(s)] = n; s.dispose(); } else ships.push(n);
       s = n;
     }
@@ -1581,6 +1606,12 @@ function consume() {
     s.netBoard = sh.bt;
   }
 }
+function takeOver(s, r) {
+  r.o = '';   // the roster goes out with every host message: everyone now takes this ship's data from the host
+  Object.assign(s, { own: true, cpu: true, stale: false, net: null, board: null, ops: [], vols: [], opSeq: Math.max(s.opSeq, s.applied), volSeq: Math.max(s.volSeq, s.seenVol) });   // carry on the numbering, so the others take the new data as newer
+  s.group.visible = true;
+  feed((meta[s.id] ? meta[s.id].name : '船長') + ' の通信が切れたため、CPUが代わりに操縦');
+}
 function guestGame(g) {
   if (g.st === 'play' && g.m !== matchId) {
     if (!g.ro.some((r) => r.o === net.me)) { setLobbyNote('試合中'); return; }
@@ -1588,6 +1619,10 @@ function guestGame(g) {
   }
   if (phase === 'play') {
     gRecv = g; matchT = g.mt + 0.05;
+    if (Array.isArray(g.ro) && me && g.ro.some((r) => r.i === me.id && r.o !== net.me)) {   // I was gone too long and a CPU sails my ship now: watch from the lobby until the next match
+      clearMatch(); phase = 'lobby'; myReady = false; buildWorld((Math.random() * 1e9) | 0, 2); showcase(); show('p-lobby'); setLobbyNote('試合中');
+      toast('通信が長く切れたため、この試合はCPUが代わりに操縦しています。次の試合から参加できます', '#ffb070'); return;
+    }
     if (Array.isArray(g.ro)) { roster = g.ro; for (const r of roster) if (!meta[r.i]) meta[r.i] = { name: r.nm, crew: r.c, type: r.tp, kc: {}, npc: !!r.npc, team: r.tm != null ? r.tm : null }; }
     syncItems((g.it || []).filter((it) => !takenIds.includes(it.i)));
     if (g.ev && (!ev || ev.i !== g.ev.i || ev.k.length !== g.ev.k.length)) ev = g.ev;
@@ -1790,6 +1825,8 @@ async function enterRoom(code, host) {
     }
     mode = 'online'; isHost = host; phase = 'lobby'; matchId = 0; sawHost = false; hostGoneT = 0; myReady = false; pingRtt = null; pingOut = null;
     $('lobby-code').textContent = code; setLobbyNote(host ? '' : 'ホスト待ち');
+    hostQ = null; hostHeardAt = 0; const myNet = net;
+    net.onLost = () => { if (net === myNet) leaveToMenu('通信が切れて、部屋に戻れませんでした。'); };
     show('p-lobby'); renderLobby([]);
   } catch (e) {
     const c = (e && e.code) || 'error'; if (net) net.leave(); net = null;

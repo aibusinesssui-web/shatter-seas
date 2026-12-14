@@ -28,7 +28,14 @@ const info = (ws) => ws.deserializeAttachment() || {};
 
 export class Room extends DurableObject {
   async fetch(request) {
-    const host = new URL(request.url).searchParams.get('role') === 'host';
+    const q = new URL(request.url).searchParams, host = q.get('role') === 'host', key = q.get('k') || '';
+    // a client that sends its secret key gets the same id every time it connects, so a dropped player can come back
+    // as themselves. The id is a hash of the key: others see the id, never the key, so nobody can take a seat that is not theirs.
+    let peer = null;
+    if (/^[0-9a-f]{32}$/.test(key)) peer = 'r' + [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('ss-relay:' + key)))].map((x) => x.toString(16).padStart(2, '0')).join('').slice(0, 11);
+    if (peer) for (const ws of this.ctx.getWebSockets()) {   // the same player again: the old socket (usually already dead) gives way, without a 'bye'
+      const o = info(ws); if (o.peer === peer && !o.gone) { ws.serializeAttachment({ ...o, gone: true }); try { ws.close(4000, 'replaced'); } catch (e) { /* closed */ } }
+    }
     const live = this.ctx.getWebSockets().filter((ws) => info(ws).peer && !info(ws).gone);
     const [client, server] = Object.values(new WebSocketPair());
     this.ctx.acceptWebSocket(server);
@@ -38,7 +45,7 @@ export class Room extends DurableObject {
       : live.length >= MAX_PEERS ? [4003, 'full'] : null;
     if (err) server.close(err[0], err[1]);
     else {
-      const peer = 'r' + crypto.randomUUID().replace(/-/g, '').slice(0, 11);   // ids come from the server, so nobody can pose as someone else
+      if (!peer) peer = 'r' + crypto.randomUUID().replace(/-/g, '').slice(0, 11);   // ids come from the server, so nobody can pose as someone else
       server.serializeAttachment({ peer, host });
       server.send(JSON.stringify({ t: 'hello', me: peer }));
     }
