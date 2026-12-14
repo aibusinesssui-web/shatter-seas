@@ -101,6 +101,19 @@
   #sp-pips { display: flex; gap: 4px; margin-top: 3px; } #sp-pips i { width: 9px; height: 9px; background: #05101c; transform: rotate(45deg); box-shadow: inset 0 0 0 2px #05101c; }
   #sp-pips i.f { background: #fff6d6; }
   #b-special:active { transform: scale(.94); }
+  /* full sail: the ring fills as the gauge recharges; bright once it can be used */
+  #b-boost { --g: 360deg; position: fixed; right: 136px; bottom: 22px; z-index: 3; width: 76px; height: 76px; padding: 0; border-radius: 50%; clip-path: none; display: grid; place-content: center; justify-items: center; gap: 0;
+    background: radial-gradient(circle, #0c2640 0 58%, transparent 59%), conic-gradient(#7fe4ff var(--g), rgba(5,16,28,.8) 0); box-shadow: 0 0 0 3px #05101c, 0 0 0 5px #3d5f80; color: #6a8aa6; opacity: .85; }
+  #b-boost b { font-family: var(--disp); font-weight: 400; font-size: 17px; } #b-boost small { font-family: var(--pix); font-size: 10px; opacity: .7; }
+  #b-boost.ready { color: #e8fbff; opacity: 1; box-shadow: 0 0 0 3px #05101c, 0 0 0 5px #7fe4ff, 0 0 18px 2px rgba(127,228,255,.55); }
+  #b-boost.on { color: #05101c; background: radial-gradient(circle, #bff3ff 0 58%, transparent 59%), conic-gradient(#ffffff var(--g), rgba(5,16,28,.8) 0); }
+  #b-boost:active { transform: scale(.94); }
+  @media (pointer: coarse) { #b-boost small { display: none; } }
+  #speedfx { position: fixed; inset: -10%; pointer-events: none; z-index: 1; opacity: 0; transition: opacity .25s;
+    background: repeating-conic-gradient(from 0deg, transparent 0 4deg, rgba(235,250,255,.34) 4deg 4.8deg, transparent 4.6deg 9deg);
+    -webkit-mask: radial-gradient(closest-side, transparent 55%, #000 95%); mask: radial-gradient(closest-side, transparent 55%, #000 95%); animation: sfx-spin 0.5s steps(3) infinite; }
+  #speedfx.on { opacity: 1; }
+  @keyframes sfx-spin { to { transform: rotate(9deg); } }
   .pop { position: absolute; transform: translate(-50%, -50%); font-family: var(--disp); font-size: clamp(18px, 4.5vh, 30px); -webkit-text-stroke: 2px #05101c; paint-order: stroke fill; white-space: nowrap; animation: pop 1.1s ease-out forwards; }
   @keyframes pop { 0% { transform: translate(-50%, -30%) scale(.4); opacity: 0; } 15% { transform: translate(-50%, -60%) scale(1.25); opacity: 1; } 30% { transform: translate(-50%, -70%) scale(1); } 100% { transform: translate(-50%, -150%) scale(1); opacity: 0; } }
   #pad { position: fixed; z-index: 1; width: 130px; height: 130px; margin: -65px 0 0 -65px; border-radius: 50%; pointer-events: none; display: none; background: radial-gradient(circle, rgba(5,16,28,.15), rgba(5,16,28,.45)); box-shadow: 0 0 0 3px rgba(231,184,74,.75), inset 0 0 0 2px rgba(5,16,28,.6); }
@@ -121,7 +134,7 @@
   #results .rin.teams { grid-template-columns: 1fr auto 1fr; text-align: center; } #results .rin.teams b.num { font-size: 24px; } #results .rin.teams span { color: var(--dim); }
   #results .rin.you { box-shadow: inset 0 0 0 2px #fff; } #results .rin .rk svg { width: 26px; height: 18px; } #results .rin b.num { font-size: 20px; color: var(--brass3); } #results .rin .dth { font-size: 11px; color: var(--dim); margin-left: 6px; font-weight: 400; }
   @keyframes rin { from { opacity: 0; transform: translateX(-40px); } }
-  @media (prefers-reduced-motion: reduce) { #b-special::before, #b-special::after, .logo::after, .shards i { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { #speedfx { animation: none; } #b-special::before, #b-special::after, .logo::after, .shards i { animation: none; } }
   @keyframes pulse { 50% { filter: brightness(1.18); } }
   /* title */
   .ui { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; z-index: 2; background: radial-gradient(ellipse at center, transparent 35%, rgba(3, 8, 16, .6)); }
@@ -193,7 +206,7 @@
   @media (max-height: 460px) {
     #me { width: 150px; padding: 6px 10px 8px; gap: 2px; font-size: 11px; } .bar { height: 6px; } #me-name { font-size: 12px; }
     #board { font-size: 11px; min-width: 110px; padding: 6px 10px; } #timer { font-size: 16px; padding: 2px 12px; } #ping { top: 36px; font-size: 11px; }
-    #minimap { width: 120px; } #b-special { width: 84px; height: 84px; }
+    #minimap { width: 120px; } #b-special { width: 84px; height: 84px; } #b-boost { right: 112px; bottom: 16px; width: 64px; height: 64px; } #b-boost b { font-size: 15px; }
     .panel { padding: 10px 14px 12px; } .card .pv { aspect-ratio: auto; height: 46px; object-fit: contain; } .stat { margin-top: 0; }
     .tag { margin: 8px 0 12px; } .menu button { min-height: 44px; font-size: 16px; } 
     #lobby-bar { bottom: -12px; margin: 6px -14px 0; padding: 6px 14px 8px 150px; }   /* clear of the music button and its credit in the bottom-left corner */ .lobby-top .code { font-size: 34px; letter-spacing: 8px; } .lobby-top input { min-height: 40px; }
@@ -232,6 +245,8 @@
 <div id="zones"><div>ドラッグで移動</div><div>タップで攻撃</div></div>
 <div id="banner"></div>
 <div id="toast"></div>
+<div id="speedfx"></div>
+<button id="b-boost" class="ui-btn" hidden aria-label="帆を全開（Q）"><b>全開</b><small>Q</small></button>
 <button id="b-special" class="ui-btn" hidden aria-label="特殊弾"><span id="sp-ic"></span><span id="sp-name">炸裂弾</span><span id="sp-pips"></span><span id="sp-n" hidden></span></button>
 <div id="pad"><i id="pad-k"></i></div>
 <div id="confetti"></div>
@@ -292,7 +307,8 @@
   <div class="panel plate" id="p-help" hidden>
     <h2>あそびかた</h2>
     <div class="help">
-      <p><b>操作</b>：画面の左半分をドラッグで移動、右半分をタップで大砲（乗り込み中は連打）。遠いと帆、近いと喫水線を狙う。キーボードは矢印 / WASD、Space、特殊弾は F。</p>
+      <p><b>操作</b>：画面の左半分をドラッグで移動、右半分をタップで大砲（乗り込み中は連打）。遠いと帆、近いと喫水線を狙う。キーボードは矢印 / WASD、Space、特殊弾は F、帆を全開は Q。</p>
+      <p><b>帆を全開</b>：右下の「全開」で2.4秒ほど1.6倍速。その間は大砲を撃てず装填も止まり、曲がりにくい。ゲージは約7秒で満タン、撃沈すると即満タン。全開のまま船首から敵にぶつかると<b>体当たり</b>で大穴を開けて吹き飛ばす（ぶつかると減速）。短い間に続けて沈めると連続撃沈。</p>
       <p><b>勝敗</b>：3分間の撃沈数。沈んでもすぐ復活。</p>
       <p><b>大砲</b>：撃たれて壊れた砲は撃てない（片舷が全滅すると警告が出る）。木材を拾うと大砲から優先して直る。バフは16秒続く。</p>
       <p><b>耐久</b>：上のゲージが0で沈没。船体が壊れたり浸水したりすると減る。浸水しているほど受けるダメージが増える（満水近くで最大1.8倍）。近くに敵がいない状態で1.5秒被弾しないと乗組員が喫水線の穴の応急修理と排水を始める。乗り込み中は浸水が1/3に遅くなり、ほかの船からのダメージは半分。</p>
@@ -318,7 +334,7 @@
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js" } }
 </script>
-<script type="module" src="js/main.js?v=202612141820"></script>
+<script type="module" src="js/main.js?v=202612142000"></script>
 <script>
   setTimeout(function () { if (!window.__started) { var e = document.getElementById('err'); e.style.display = 'flex'; e.textContent = '3D描画を開始できませんでした。通信状態を確かめて、もう一度開いてください。'; } }, 15000);
 </script>

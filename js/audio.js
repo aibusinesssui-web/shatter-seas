@@ -326,6 +326,8 @@ export const sfx = {
   charge() { if (!ok()) return; const t = AC.currentTime; tone(t, 1.0, 'sawtooth', 60, 260, 0.05, sfxBus, 0.6); noise(t, 1.0, 'highpass', 3000, 8000, 0.05); },
   special(v = 1) { if (!ok()) return; const t = AC.currentTime; tone(t, 0.25, 'square', 330, 660, 0.08 * v); noise(t, 0.3, 'bandpass', 1200, 3000, 0.2 * v, 1.5); },
   burn(v = 1) { if (!ok() || v < 0.05) return; const t = AC.currentTime; noise(t, 0.4, 'bandpass', 900, 1600, 0.12 * v, 0.6); },
+  boost() { if (!ok()) return; const t = AC.currentTime; noise(t, 0.8, 'bandpass', 300, 2600, 0.4, 0.15); tone(t, 0.45, 'sawtooth', 80, 190, 0.07); },   // sails snapping full: a rising rush of wind
+  streak(n = 2) { if (!ok()) return; const t = AC.currentTime, base = 392 * Math.pow(1.12, Math.min(n, 5) - 2); [0, 0.09, 0.18].forEach((d, i) => tone(t + d, 0.22, 'square', base * [1, 1.26, 1.5][i], base * [1, 1.26, 1.5][i], 0.07)); tone(t + 0.3, 0.6, 'square', base * 2, base * 2, 0.07); noise(t, 0.6, 'highpass', 5000, 3000, 0.08); },
   click() { if (!ok()) return; tone(AC.currentTime, 0.05, 'square', 880, 880, 0.04); }
 };
 
