@@ -59,14 +59,32 @@ export function loadPeerLib() {
 }
 export const peerSupported = () => typeof RTCPeerConnection === 'function';
 const hostId = (code) => 'kpvoxel-' + code.toLowerCase();
+// Relay (TURN) for networks where a direct link fails (mobile data, strict routers). PeerJS's own default relays
+// (eu-0/us-0.turn.peerjs.com) no longer exist, so the game asks its Cloudflare Pages function for short-lived
+// Cloudflare TURN credentials. Without them it still tries direct links (STUN only).
+const TURN_URL = /(^|\.)shatter-seas\.pages\.dev$/.test(location.hostname) ? '/turn' : 'https://shatter-seas.pages.dev/turn';
+const STUN_ONLY = [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stun:stun.l.google.com:19302' }];
+let iceCache = null;   // { servers, at }
+export async function iceServers() {
+  if (iceCache && performance.now() - iceCache.at < 3 * 3600e3) return iceCache.servers;
+  const got = await Promise.race([
+    fetch(TURN_URL, { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+    new Promise((res) => setTimeout(() => res(null), 4000)),
+  ]);
+  const list = got && Array.isArray(got.iceServers) && got.iceServers.length ? got.iceServers : null;
+  if (list) iceCache = { servers: list, at: performance.now() };
+  return list || STUN_ONLY;
+}
+export const hasRelay = () => !!iceCache;
 
 export class PeerNet {
   constructor() { this.peer = null; this.conns = new Map(); this.pres = new Map(); this.peers = []; this.me = null; this.connected = false; this.isHost = false; this.hostConn = null; this.mine = {}; this.onPeers = null; this.p2p = true; }
   get nr() { return this.peer; }
   async join(code, host) {
-    const Peer = await loadPeerLib();
+    const [Peer, ice] = await Promise.all([loadPeerLib(), iceServers()]);
     this.isHost = host;
-    const peer = host ? new Peer(hostId(code)) : new Peer();
+    const opts = { config: { iceServers: ice } };
+    const peer = host ? new Peer(hostId(code), opts) : new Peer(opts);
     this.peer = peer;
     await new Promise((res, rej) => {
       const to = setTimeout(() => rej({ code: 'timeout' }), 12000);
@@ -79,7 +97,7 @@ export class PeerNet {
     else {
       const c = peer.connect(hostId(code), { reliable: true, serialization: 'json' });
       await new Promise((res, rej) => {
-        const to = setTimeout(() => rej({ code: 'peer-unavailable' }), 12000);
+        const to = setTimeout(() => rej({ code: 'no-route' }), 20000);   // the room exists but no network path was found (a relay takes longer)
         c.on('open', () => { clearTimeout(to); res(); });
         c.on('error', () => { clearTimeout(to); rej({ code: 'peer-unavailable' }); });
         peer.on('error', (e) => { clearTimeout(to); rej({ code: e && e.type || 'error' }); });

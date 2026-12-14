@@ -1762,7 +1762,7 @@ async function enterRoom(code, host) {
     show('p-lobby'); renderLobby([]);
   } catch (e) {
     const c = (e && e.code) || 'error'; if (net) net.leave(); net = null;
-    $('online-note').textContent = c === 'unavailable-id' ? 'もう一度「部屋を作る」' : c === 'peer-unavailable' ? '部屋が見つかりません' : '接続できません（' + c + '）';
+    $('online-note').textContent = c === 'unavailable-id' ? 'もう一度「部屋を作る」' : c === 'peer-unavailable' ? '部屋が見つかりません' : c === 'no-route' ? '部屋はあるのに通信がつながりません（回線の相性）。少し待ってもう一度' : '接続できません（' + c + '）';
   }
 }
 function genCode() { const A = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; let s = ''; for (let i = 0; i < 4; i++) s += A[(Math.random() * A.length) | 0]; return s; }
