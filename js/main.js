@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { Grid, hash3, rng, meshGrid } from './voxel.js';
 import { TYPES, TYPE_KEYS, buildShip, SHIP_HEX, WORLD_HEX, CREWS, GLOW_IDS, buildIsland, buildRock, buildTentacle, buildBarrel, buildCrate, VI } from './designs.js';
 import { sfx, unlockAudio, startMusic, setMusic, musicIsOn, setMood, musicState } from './audio.js';
-import { Net, getRoom, PeerNet, peerSupported } from './net.js';
+import { Net, getRoom, PeerNet, RelayNet, peerSupported } from './net.js';
 window.__started = true;
 
 // ------------------------------------------------------------------ tuning
@@ -1753,21 +1753,25 @@ function hostStart() {
 }
 async function enterRoom(code, host) {
   const room = await getRoom();
-  if (!room && !peerSupported()) { $('online-note').textContent = 'このブラウザではオンライン対戦ができません。'; return; }
+  if (!room && typeof WebSocket !== 'function' && !peerSupported()) { $('online-note').textContent = 'このブラウザではオンライン対戦ができません。'; return; }
   $('online-note').textContent = '';
   try {
-    net = room ? new Net(room) : new PeerNet(); await net.join(code, host);
+    if (room) { net = new Net(room); await net.join(code, host); }
+    else {   // the game's own relay first (any network); a direct WebRTC link only if the relay cannot be reached
+      try { net = new RelayNet(); await net.join(code, host); }
+      catch (e) { if (!(e && (e.code === 'relay-down' || e.code === 'relay-timeout')) || !peerSupported()) throw e; net.leave(); net = new PeerNet(); await net.join(code, host); }
+    }
     mode = 'online'; isHost = host; phase = 'lobby'; matchId = 0; sawHost = false; hostGoneT = 0; myReady = false; pingRtt = null; pingOut = null;
     $('lobby-code').textContent = code; setLobbyNote(host ? '' : 'ホスト待ち');
     show('p-lobby'); renderLobby([]);
   } catch (e) {
     const c = (e && e.code) || 'error'; if (net) net.leave(); net = null;
-    $('online-note').textContent = c === 'unavailable-id' ? 'もう一度「部屋を作る」' : c === 'peer-unavailable' ? '部屋が見つかりません' : c === 'no-route' ? '部屋はあるのに通信がつながりません（回線の相性）。少し待ってもう一度' : '接続できません（' + c + '）';
+    $('online-note').textContent = c === 'unavailable-id' ? 'もう一度「部屋を作る」' : c === 'peer-unavailable' ? '部屋が見つかりません' : c === 'no-route' ? '部屋はあるのに通信がつながりません（回線の相性）。少し待ってもう一度' : c === 'room-full' ? '部屋がいっぱいです' : '接続できません（' + c + '）';
   }
 }
 function genCode() { const A = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; let s = ''; for (let i = 0; i < 4; i++) s += A[(Math.random() * A.length) | 0]; return s; }
 $('b-solo').onclick = () => { sfx.click(); unlockAudio(); startMusic(); shipNext = 'solo'; $('ship-solo').hidden = false; $('ship-title').textContent = 'ひとりで（CPU戦）'; renderShipCards($('cards')); show('p-ship'); };
-$('b-online').onclick = () => { sfx.click(); unlockAudio(); startMusic(); show('p-online'); getRoom().then((r) => { const ok = !!r || peerSupported(); $('b-create').disabled = $('b-join').disabled = !ok; $('online-note').textContent = ok ? '' : 'このブラウザでは使えません'; }); };
+$('b-online').onclick = () => { sfx.click(); unlockAudio(); startMusic(); show('p-online'); getRoom().then((r) => { const ok = !!r || typeof WebSocket === 'function' || peerSupported(); $('b-create').disabled = $('b-join').disabled = !ok; $('online-note').textContent = ok ? '' : 'このブラウザでは使えません'; }); };
 $('b-help').onclick = () => { sfx.click(); show('p-help'); };
 $('b-help-back').onclick = $('b-online-back').onclick = $('b-ship-back').onclick = () => { sfx.click(); show('p-title'); };
 $('cpu-minus').onclick = () => { cpuCount = Math.max(1, cpuCount - 1); $('cpu-n').textContent = cpuCount; };

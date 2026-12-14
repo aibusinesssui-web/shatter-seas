@@ -42,6 +42,50 @@ export class Net {
   }
 }
 
+// ------------------------------------------------------------------ RelayNet: the same interface over a WebSocket to the
+// game's own Cloudflare relay (relay/relay.js: a Worker + one Durable Object per room). Works on any network, so it is
+// the first choice outside claude.ai; PeerNet below is only the fallback when the relay cannot be reached.
+const RELAY_URL = 'wss://shatter-seas-relay.chill1720.workers.dev';
+export class RelayNet {
+  constructor() { this.ws = null; this.pres = new Map(); this.peers = []; this.me = null; this.connected = false; this.isHost = false; this.mine = {}; this.onPeers = null; this.p2p = true; this.relay = true; this.rtt = null; this.rttAt = 0; }
+  get nr() { return this.ws && this.ws.readyState === 1 ? this.ws : null; }
+  join(code, host) {
+    this.isHost = host;
+    return new Promise((res, rej) => {
+      let ws;
+      try { ws = new WebSocket(RELAY_URL + '/room/' + code.toLowerCase() + '?role=' + (host ? 'host' : 'guest')); } catch (e) { rej({ code: 'relay-down' }); return; }
+      this.ws = ws;
+      const to = setTimeout(() => { rej({ code: 'relay-timeout' }); try { ws.close(); } catch (e) { /* gone */ } }, 8000);
+      ws.onmessage = (e) => {
+        let m; try { m = JSON.parse(e.data); } catch (er) { return; }
+        if (m && m.t === 'hello' && !this.me) { clearTimeout(to); this.me = String(m.me); this.connected = true; this.rebuild(); res(); }
+        else this.onData(m);
+      };
+      ws.onclose = (e) => {
+        clearTimeout(to);
+        if (!this.me) { rej({ code: e.code === 4001 ? 'unavailable-id' : e.code === 4004 ? 'peer-unavailable' : e.code === 4003 ? 'room-full' : 'relay-down' }); return; }
+        this.connected = false; this.pres.clear(); this.rebuild();
+      };
+    });
+  }
+  onData(m) {
+    if (!m || typeof m !== 'object' || typeof m.t !== 'string') return;
+    if (m.t === 'p' && m.p && typeof m.p === 'object' && m.peer && m.peer !== this.me) { this.pres.set(String(m.peer), m.p); this.rebuild(); }
+    else if (m.t === 'bye') { this.pres.delete(String(m.peer)); this.rebuild(); }
+    else if (m.t === 'ping' && this.isHost && typeof m.s === 'number') this.raw({ t: 'pong', s: m.s, to: m.from });
+    else if (m.t === 'pong' && !this.isHost && typeof m.s === 'number') { const r = performance.now() - m.s; if (r >= 0 && r < 10000) { this.rtt = this.rtt == null ? r : this.rtt * 0.7 + r * 0.3; this.rttAt = performance.now(); } }
+  }
+  raw(obj) { if (this.nr && this.ws.bufferedAmount < 65536) { try { this.ws.send(JSON.stringify(obj)); } catch (e) { /* closing */ } } }   // a stalled link skips frames instead of piling them up
+  rebuild() {
+    this.peers = [{ peer: this.me, presence: this.mine, sameTab: true }].concat(Array.from(this.pres, ([peer, p]) => ({ peer, presence: p, sameTab: false })));
+    if (this.onPeers) this.onPeers();
+  }
+  others() { return this.peers.filter((p) => !p.sameTab); }
+  send(obj) { this.mine = obj; if (this.peers[0]) this.peers[0].presence = obj; this.raw({ t: 'p', p: obj }); }   // must start with {"t":"p" (the relay's fast path)
+  ping() { if (!this.isHost) this.raw({ t: 'ping', s: performance.now() }); }
+  leave() { try { if (this.ws) this.ws.close(1000); } catch (e) { /* gone */ } this.ws = null; this.pres.clear(); this.peers = []; this.connected = false; }
+}
+
 // ------------------------------------------------------------------ PeerNet: the same interface over WebRTC (PeerJS),
 // for when the page is opened outside claude.ai. The room's creator is the hub: everyone sends their presence to
 // the host, and the host passes each one on to all the others (a star), so it behaves like the room above.
