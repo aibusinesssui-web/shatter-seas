@@ -4,10 +4,10 @@
 // with the same seeds, so a ship breaks the same way everywhere. Each device sails its own ship(s); the room's
 // creator (the host) also runs the CPUs, the clock, the map seed, the floating buffs and the sea's threats.
 import * as THREE from 'three';
-import { Grid, hash3, rng, meshGrid } from './voxel.js';
-import { TYPES, TYPE_KEYS, buildShip, SHIP_HEX, WORLD_HEX, CREWS, GLOW_IDS, buildIsland, buildRock, buildTentacle, buildBarrel, buildCrate, VI } from './designs.js';
-import { sfx, unlockAudio, startMusic, setMusic, musicIsOn, setMood, musicState } from './audio.js';
-import { Net, getRoom, PeerNet, RelayNet, peerSupported } from './net.js';
+import { Grid, hash3, rng, meshGrid } from './voxel.js?v=202612141352';
+import { TYPES, TYPE_KEYS, buildShip, SHIP_HEX, WORLD_HEX, CREWS, GLOW_IDS, buildIsland, buildRock, buildTentacle, buildBarrel, buildCrate, VI } from './designs.js?v=202612141352';
+import { sfx, unlockAudio, startMusic, setMusic, musicIsOn, setMood, musicState } from './audio.js?v=202612141352';
+import { Net, getRoom, PeerNet, RelayNet, peerSupported } from './net.js?v=202612141352';
 window.__started = true;
 
 // ------------------------------------------------------------------ tuning
@@ -1759,14 +1759,19 @@ async function enterRoom(code, host) {
     if (room) { net = new Net(room); await net.join(code, host); }
     else {   // the game's own relay first (any network); a direct WebRTC link only if the relay cannot be reached
       try { net = new RelayNet(); await net.join(code, host); }
-      catch (e) { if (!(e && (e.code === 'relay-down' || e.code === 'relay-timeout')) || !peerSupported()) throw e; net.leave(); net = new PeerNet(); await net.join(code, host); }
+      catch (e) {
+        // relay unreachable, or (as a guest) no such room on the relay: the host may still be on an older page that
+        // uses direct links, so try those too before giving up
+        const retry = e && (e.code === 'relay-down' || e.code === 'relay-timeout' || (e.code === 'peer-unavailable' && !host));
+        if (!retry || !peerSupported()) throw e; net.leave(); net = new PeerNet(); await net.join(code, host);
+      }
     }
     mode = 'online'; isHost = host; phase = 'lobby'; matchId = 0; sawHost = false; hostGoneT = 0; myReady = false; pingRtt = null; pingOut = null;
     $('lobby-code').textContent = code; setLobbyNote(host ? '' : 'ホスト待ち');
     show('p-lobby'); renderLobby([]);
   } catch (e) {
     const c = (e && e.code) || 'error'; if (net) net.leave(); net = null;
-    $('online-note').textContent = c === 'unavailable-id' ? 'もう一度「部屋を作る」' : c === 'peer-unavailable' ? '部屋が見つかりません' : c === 'no-route' ? '部屋はあるのに通信がつながりません（回線の相性）。少し待ってもう一度' : c === 'room-full' ? '部屋がいっぱいです' : '接続できません（' + c + '）';
+    $('online-note').textContent = c === 'unavailable-id' ? 'もう一度「部屋を作る」' : c === 'peer-unavailable' ? '部屋が見つかりません。コードを確かめて、相手と自分の両方でページを再読み込みしてからもう一度' : c === 'no-route' ? '部屋はあるのに通信がつながりません（回線の相性）。少し待ってもう一度' : c === 'room-full' ? '部屋がいっぱいです' : '接続できません（' + c + '）';
   }
 }
 function genCode() { const A = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; let s = ''; for (let i = 0; i < 4; i++) s += A[(Math.random() * A.length) | 0]; return s; }
