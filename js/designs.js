@@ -1,7 +1,7 @@
 // designs.js: every voxel model in the game, written as code.
 //   ships: four types built by one parametric builder (hull, castles, guns, masts, sails, flag)
 //   world: islands of any radius, rocks, the kraken's tentacle, the floating buff barrel
-import { Grid, hash3, rng } from './voxel.js?v=202612142330';
+import { Grid, hash3, rng } from './voxel.js?v=202612150100';
 
 // palette ids shared by all ships; each type overrides some, and 11/16 take the crew colour
 // 1 hull below water, 2 hull, 3 hull light, 4 deck, 5 deck dark, 6 rail, 7 trim, 8 iron, 9 mast, 10 sail,

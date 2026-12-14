@@ -265,7 +265,7 @@
       <div class="shards"><i style="left:-4%;top:58%;--c:#c8904a;--dx:-10px;--dy:6px"></i><i style="left:101%;top:30%;--c:#f2ecdc;width:8px;height:8px;--dx:12px;--dy:-6px;animation-delay:-1s"></i><i style="left:47%;top:-12%;--c:#ffd870;width:7px;height:7px;--dx:4px;--dy:-12px;animation-delay:-2s"></i><i style="left:97%;top:84%;--c:#8a5a32;--dx:10px;--dy:8px;animation-delay:-.5s"></i><i style="left:12%;top:-8%;--c:#ff7a2a;width:6px;height:6px;--dx:-6px;--dy:-10px;animation-delay:-1.6s"></i></div>
     </div>
     <div class="tag">SHATTER SEAS</div>
-    <div class="modesel" id="modesel" role="group" aria-label="モード"><button data-md="battle">対戦</button><button data-md="race">レース<small>3周</small></button><button data-md="treasure">宝の奪い合い<small>準備中</small></button></div>
+    <div class="modesel" id="modesel" role="group" aria-label="モード"><button data-md="battle">対戦</button><button data-md="race">レース<small>2周</small></button><button data-md="treasure">宝の奪い合い<small>準備中</small></button></div>
     <div class="menu">
       <button id="b-solo"><span class="mi" data-ic="solo"></span><span class="lb">ひとりで</span></button>
       <button class="alt" id="b-online"><span class="mi" data-ic="online"></span><span class="lb">オンライン</span></button>
@@ -318,7 +318,7 @@
     <div class="help">
       <p><b>操作</b>：画面の左半分をドラッグで移動、右半分をタップで大砲（乗り込み中は連打）。遠いと帆、近いと喫水線を狙う。キーボードは矢印 / WASD、Space、特殊弾は F。</p>
       <p><b>モード</b>：タイトル画面で選ぶ。オンラインではホストのモードで遊ぶ。「宝の奪い合い」は準備中。</p>
-      <p><b>レース</b>：光る柱のゲートを順番にくぐって3周。水面の矢印が次のゲートを指す。Q（スマホは「全開」ボタン）で帆を全開にして加速。全開のまま体当たりすると相手に穴があく。大砲も撃てる。沈んでも最後のゲートからすぐ復帰。レースでは船ごとの速さの差が小さくなる（耐久や火力の差はそのまま）。</p>
+      <p><b>レース</b>：岩礁に囲まれた水路を、光る柱のゲートの順に2周。水面の矢印が次のゲートを指す。船ごとにレース用の性能（最高速・加速・旋回・重さ）がある。大きく曲がり続けると帆に風がたまり（青→橙の火花）、まっすぐに戻した瞬間に加速する。前の船の真後ろにつくと追い風に乗って速くなる。金色の宝箱でアイテム：砲弾（右側タップ／Spaceで撃つ）、追い風の瓶、大追い風、機雷樽、鉤縄。アイテムは右下のボタン（E）で使う。後ろの順位ほど強いアイテムが出やすい。Qで帆を全開。沈んでも最後のゲートからすぐ復帰。</p>
       <p><b>勝敗</b>：3分間の撃沈数。沈んでもすぐ復活。</p>
       <p><b>大砲</b>：撃たれて壊れた砲は撃てない（片舷が全滅すると警告が出る）。木材を拾うと大砲から優先して直る。バフは16秒続く。</p>
       <p><b>耐久</b>：上のゲージが0で沈没。船体が壊れたり浸水したりすると減る。浸水しているほど受けるダメージが増える（満水近くで最大1.8倍）。近くに敵がいない状態で1.5秒被弾しないと乗組員が喫水線の穴の応急修理と排水を始める。乗り込み中は浸水が1/3に遅くなり、ほかの船からのダメージは半分。</p>
@@ -344,7 +344,7 @@
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js" } }
 </script>
-<script type="module" src="js/main.js?v=202612142330"></script>
+<script type="module" src="js/main.js?v=202612150100"></script>
 <script>
   setTimeout(function () { if (!window.__started) { var e = document.getElementById('err'); e.style.display = 'flex'; e.textContent = '3D描画を開始できませんでした。通信状態を確かめて、もう一度開いてください。'; } }, 15000);
 </script>
