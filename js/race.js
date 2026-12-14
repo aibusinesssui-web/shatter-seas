@@ -12,7 +12,7 @@ export const COURSES = {
   // a big archipelago: a whirlpool bay, a chicane, a bay that dips into the middle under a fort's guns, a rock gap,
   // a wreck to sail through, a wave to jump a reef, and a tidal cut that opens on the second lap
   storm: {
-    name: '嵐の群島', aw: 326, az: 258, cam: 1.12,
+    name: '嵐の群島', aw: 326, az: 258, cam: 1.12, tk: { ghost: 1.012, navy: 0.993 },
     path: [
       [-60, 178, 26, 1], [30, 181, 26], [120, 177, 26], [180, 160, 28, 1], [232, 126, 36], [272, 70, 42], [278, 8, 42], [252, -50, 34],
       [208, -86, 24, 1], [234, -128, 18], [192, -152, 18], [218, -194, 20], [160, -224, 26], [100, -214, 26, 1], [72, -160, 24], [44, -100, 26],
@@ -40,7 +40,7 @@ export const COURSES = {
   // back along the inner arc through chicanes and the wreck, round the whirlpool in the west horn. Across the bay
   // a straight cut is barred by sandbars that drown and surface again with the tide, every few seconds.
   crescent: {
-    name: '三日月の入り江', aw: 232, az: 150, cam: 1.15, tk: { galleon: 1.06, sloop: 0.975 },   // 【コース別の最高速補正】 tight bends favour the nimble sloop over the heavy galleon
+    name: '三日月の入り江', aw: 232, az: 150, cam: 1.15, tk: { galleon: 1.02, sloop: 0.985, brig: 1.012 },   // 【コース別の最高速補正】 tight bends favour the nimble sloop over the heavy galleon
     path: [
       [-120, -70, 14, 1], [-60, -100, 14], [0, -110, 13], [60, -100, 13], [115, -72, 13], [160, -30, 12, 1], [185, 15, 11], [190, 60, 10],
       [175, 95, 10], [145, 92, 10], [120, 60, 10, 1], [100, 22, 10], [78, -2, 9], [60, -30, 9], [25, -25, 10], [0, -45, 10],
@@ -85,7 +85,9 @@ function along(pts, t) {
   return null;
 }
 // the course built from its data: gates, waypoints, wall rocks, hazards, islands, crate spots, start grid, gimmicks
-export function genCourse(c) {
+// wide > 1: the same course with roomier channels, for a full field (branches widen half as much: they stay tight)
+export function genCourse(c0, wide = 1) {
+  const c = wide === 1 ? c0 : { ...c0, path: c0.path.map((p) => [p[0], p[1], p[2] * wide, p[3]]), branches: (c0.branches || []).map((b) => ({ ...b, hw: b.hw * (1 + (wide - 1) * 0.5) })) };
   const P = c.path, n = P.length;
   const main = { pts: P.map((p) => [p[0], p[1], p[2]]), closed: true };
   const brs = (c.branches || []).map((b) => ({ pts: b.path.map((p) => [p[0], p[1], b.hw]), closed: false }));

@@ -69,9 +69,11 @@
   .chip { --c: #fff; display: grid; grid-template-columns: auto auto 1fr; gap: 5px; align-items: center; font-size: 12px; color: var(--c); }
   .chip span { padding: 0 4px; border: 1px solid var(--c); background: rgba(0,0,0,.35); }
   .chip i { height: 4px; background: var(--c); box-shadow: 0 0 6px var(--c); }
+  #tidehud { position: fixed; left: 50%; top: 108px; transform: translateX(-50%); font-size: 16px; color: #ff8a7a; padding: 2px 12px 3px; white-space: nowrap; pointer-events: none; }
+  #tidehud.go { color: #7dff9a; }
   #racepos { position: fixed; left: 50%; top: 74px; transform: translateX(-50%); font-size: 20px; color: #fff6c8; padding: 2px 14px 3px; white-space: nowrap; pointer-events: none; }
   body.race-mode .tmrow { display: none; }
-  .crow { display: none; } body.race-mode .crow { display: flex; }
+  .row.crow { display: none; } body.race-mode .row.crow { display: flex; }   /* .row (below) would otherwise show it in battle mode */
   #ping { position: fixed; left: 50%; top: 50px; transform: translateX(-50%); font-size: 12px; padding: 1px 8px; background: rgba(5, 16, 28, .65); pointer-events: none; }
   #timer { position: fixed; left: 50%; top: 8px; transform: translateX(-50%); font-size: 22px; color: var(--brass3); padding: 4px 18px 5px; }
   #rside { position: fixed; right: 8px; top: 8px; display: grid; gap: 6px; justify-items: end; }
@@ -213,7 +215,7 @@
   @media (orientation: portrait) and (pointer: coarse) { #rotate { display: flex; } }
   @media (max-height: 460px) {
     #me { width: 150px; padding: 6px 10px 8px; gap: 2px; font-size: 11px; } .bar { height: 6px; } #me-name { font-size: 12px; }
-    #board { font-size: 11px; min-width: 110px; padding: 6px 10px; } #timer { font-size: 16px; padding: 2px 12px; } #ping { top: 36px; font-size: 11px; } #racepos { top: 56px; font-size: 15px; padding: 1px 10px; }
+    #board { font-size: 11px; min-width: 110px; padding: 6px 10px; } #timer { font-size: 16px; padding: 2px 12px; } #ping { top: 36px; font-size: 11px; } #racepos { top: 56px; font-size: 15px; padding: 1px 10px; } #tidehud { top: 84px; font-size: 13px; }
     #minimap { width: 120px; } #b-special { width: 84px; height: 84px; } #b-boost { right: 112px; bottom: 16px; width: 64px; height: 64px; } #b-boost b { font-size: 15px; }
     .panel { padding: 10px 14px 12px; } .card .pv { aspect-ratio: auto; height: 46px; object-fit: contain; } .stat { margin-top: 0; }
     .tag { margin: 8px 0 12px; } .menu button { min-height: 44px; font-size: 16px; } 
@@ -246,6 +248,7 @@
   <div id="timer" class="plate num">3:00</div>
   <div id="ping" class="num" hidden>Ping ---</div>
   <div id="racepos" class="plate num" hidden></div>
+  <div id="tidehud" class="plate num" hidden></div>
   <div id="rside"><div id="mm" class="plate"><canvas id="minimap" width="150" height="100"></canvas></div><div id="board" class="plate"></div></div>
   <div id="feed"></div>
   <div id="boardbox" class="plate"><div id="tug-v">互角！</div><div class="tug"><u id="tap-me" style="width:50%"></u><span class="mark">勝ち</span></div><div class="tug-n"><b id="tug-me" class="num">0</b><span id="tap-left">右側を連打！</span><b id="tug-op" class="num">0</b></div></div>
@@ -322,7 +325,7 @@
       <p><b>操作</b>：画面の左半分をドラッグで移動、右半分をタップで大砲（乗り込み中は連打）。遠いと帆、近いと喫水線を狙う。キーボードは矢印 / WASD、Space、特殊弾は F。</p>
       <p><b>モード</b>：タイトル画面で選ぶ。オンラインではホストのモードで遊ぶ。「宝の奪い合い」は準備中。</p>
       <p><b>レース</b>：岩礁に囲まれた水路を、光る柱のゲートの順に2周。水面の矢印が次のゲートを指す。船ごとにレース用の性能（最高速・加速・旋回・重さ）がある。大きく曲がり続けると帆に風がたまり（青→橙の火花）、まっすぐに戻した瞬間に加速する。前の船の真後ろにつくと追い風に乗って速くなる。金色の宝箱でアイテム：砲弾（右側タップ／Spaceで撃つ）、追い風の瓶、大追い風、機雷樽、鉤縄。アイテムは右下のボタン（E）で使う。後ろの順位ほど強いアイテムが出やすい。Qで帆を全開。沈んでも最後のゲートからすぐ復帰。</p>
-      <p><b>コース</b>：<b>嵐の群島</b>は大きな群島を一周する長いコース。追い風の帯（白い筋）に乗ると速い／逆走すると遅い。大渦はふちを流れに沿って回ると加速、中心に入るとはじき出される。砦の砲撃は赤い輪の場所に落ちる。岩の間の近道は狭い。大波の近道は全速で波に乗ると岩礁を飛び越えられる（遅いと岩の切れ目を通るしかない）。2周目は嵐が来て風が逆向きになり、潮が引いて砂州でふさがれていた近道が開く。<b>三日月の入り江</b>は細い水路とシケインの多い技術コース。湾を横切る近道は砂州が数秒ごとに沈んだり出たりする（2列が順番に沈むので、速さを保てば続けて抜けられる）。西の角には大渦、東の角には岩の隙間の近道。</p>
+      <p><b>コース</b>：<b>嵐の群島</b>は大きな群島を一周する長いコース。追い風の帯（白い筋）に乗ると速い／逆走すると遅い。大渦はふちを流れに沿って回ると加速、中心に入るとはじき出される。砦の砲撃は赤い輪の場所に落ちる。岩の間の近道は狭い。大波の近道は全速で波に乗ると岩礁を飛び越えられる（遅いと岩の切れ目を通るしかない）。2周目は嵐が来て風が逆向きになり、潮が引いて砂州でふさがれていた近道が開く。<b>三日月の入り江</b>は細い水路とシケインの多い技術コース。湾を横切る近道は砂州が数秒ごとに沈んだり出たりする（2列が順番に沈むので、速さを保てば続けて抜けられる）。入口の信号が<b>緑</b>なら今入れば通れる、<b>赤</b>なら閉じている、点滅は切り替わる直前。近づくと画面上部に残り秒数も出る。参加が5隻以上だと水路が少し広くなる。西の角には大渦、東の角には岩の隙間の近道。</p>
       <p><b>巻き返し</b>：1位から大きく離されると「追い潮」に乗って速くなる（差が大きいほど速い、最大+12%。順位表示の横に出る）。後ろの順位ではクラーケンの角笛が出ることがあり、使うと1位の船をクラーケンが捕まえる（大追い風中は効かない）。<b>重さ</b>：ぶつかったとき、重い船ほど相手を押しのけ、相手を長くよろめかせる。</p>
       <p><b>勝敗</b>：3分間の撃沈数。沈んでもすぐ復活。</p>
       <p><b>大砲</b>：撃たれて壊れた砲は撃てない（片舷が全滅すると警告が出る）。木材を拾うと大砲から優先して直る。バフは16秒続く。</p>
@@ -349,7 +352,7 @@
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js" } }
 </script>
-<script type="module" src="js/main.js?v=202612151200"></script>
+<script type="module" src="js/main.js?v=202612151800"></script>
 <script>
   setTimeout(function () { if (!window.__started) { var e = document.getElementById('err'); e.style.display = 'flex'; e.textContent = '3D描画を開始できませんでした。通信状態を確かめて、もう一度開いてください。'; } }, 15000);
 </script>

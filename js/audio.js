@@ -10,7 +10,7 @@ let trackG = null, trackLP = null, trackBuf = null, trackOn = false, trackNext =
 // loop region and tempo measured from the file (tools/bgm_beats.py): the loop is whole bars and the crossfade is one bar,
 // so the beat carries across the seam; the threat drums lock to the same beat
 const TRACKS = {
-  battle: { url: 'audio/bgm-battle.mp4', vol: 0.16, bpm: 134.91, beats: 4, loopStart: 0.5, loopEnd: 68.102, xf: 1.779 },   // 38 bars; the file is cut 0.5 s before the loop
+  battle: { url: 'audio/bgm-battle.mp4', vol: 0.19, bpm: 129.95, beats: 4, loopStart: 0.5, loopEnd: 76.2229, xf: 1.8469 },
   race: { url: 'audio/bgm-race.mp4', vol: 0.19, bpm: 150, beats: 4, loopStart: 0.5, loopEnd: 78.9, xf: 1.6 }   // 49 bars at 150 BPM; cut the same way
 };
 let TRACK = TRACKS.battle, wantTrack = 'battle', live = [];   // live: the passes of the loop now sounding
