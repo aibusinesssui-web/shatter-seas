@@ -9,7 +9,11 @@ let seqBus = null, trackSync = false;                                  // the sy
 let trackG = null, trackLP = null, trackBuf = null, trackOn = false, trackNext = 0, trackTimer = null;
 // loop region and tempo measured from the file (tools/bgm_beats.py): the loop is whole bars and the crossfade is one bar,
 // so the beat carries across the seam; the threat drums lock to the same beat
-const TRACK = { url: 'audio/bgm-battle.mp4', vol: 0.19, bpm: 129.95, beats: 4, loopStart: 0.5, loopEnd: 76.2229, xf: 1.8469 };   // 41 bars; the file is cut 0.5 s before the loop
+const TRACKS = {
+  battle: { url: 'audio/bgm-battle.mp4', vol: 0.16, bpm: 134.91, beats: 4, loopStart: 0.5, loopEnd: 68.102, xf: 1.779 },   // 38 bars; the file is cut 0.5 s before the loop
+  race: { url: 'audio/bgm-race.mp4', vol: 0.19, bpm: 150, beats: 4, loopStart: 0.5, loopEnd: 78.9, xf: 1.6 }   // 49 bars at 150 BPM; cut the same way
+};
+let TRACK = TRACKS.battle, wantTrack = 'battle', live = [];   // live: the passes of the loop now sounding
 const MUSIC_VOL = 0.13;   // battle music sits well under the effects
 const PITCH = 0.7;        // every effect is pitched down by this factor (about six semitones)
 const TRANSPOSE = -5;     // the music is played five semitones lower than written
@@ -392,19 +396,39 @@ export function startMusic() {
 }
 // ------------------------------------------------------------------ recorded track: fetched once, then looped with a crossfade
 // the file is fetched as soon as the page loads, so it is usually ready by the first tap
-const trackData = fetch(TRACK.url).then((r) => { if (!r.ok) throw new Error('bgm ' + r.status); return r.arrayBuffer(); });
-trackData.catch(() => {});
+const trackData = {}, trackBufs = {};
+const fetchTrack = (k) => trackData[k] || (trackData[k] = fetch(TRACKS[k].url).then((r) => { if (!r.ok) throw new Error('bgm ' + r.status); return r.arrayBuffer(); }));
+fetchTrack('battle').catch(() => {});
+async function decodeTrack(k) {
+  if (trackBufs[k]) return trackBufs[k];
+  const data = (await fetchTrack(k)).slice(0);
+  const b = await new Promise((res, rej) => { const p = AC.decodeAudioData(data, res, rej); if (p && p.catch) p.catch(rej); });   // callback form for older Safari
+  const T = TRACKS[k]; if (!T.loopEnd || T.loopEnd > b.duration) T.loopEnd = b.duration;
+  return (trackBufs[k] = b);
+}
+function playTrack(k) {   // the track in play bows out over a second and the other starts on its downbeat
+  const now = AC.currentTime;
+  for (const p of live) { try { p.g.gain.cancelScheduledValues(now); p.g.gain.setValueAtTime(p.g.gain.value, now); p.g.gain.linearRampToValueAtTime(0, now + 1); p.src.stop(now + 1.05); } catch (e) { /* not started yet */ } }
+  live = [];
+  TRACK = TRACKS[k]; trackBuf = trackBufs[k];
+  trackOn = true; trackNext = now + 0.3; trackSync = true;
+  seqBus.gain.setTargetAtTime(0, now, 0.4);           // the synth tune bows out
+  setMood({});                                        // the track's own level (respecting the music switch)
+  pumpTrack(); if (!trackTimer) trackTimer = setInterval(pumpTrack, 500);
+}
+// which recorded track to play: 'battle' or 'race' (fetched the first time it is wanted)
+export function setTrack(k) {
+  if (!TRACKS[k] || k === wantTrack) return;
+  wantTrack = k; fetchTrack(k).catch(() => {});
+  if (!started || !AC || !seqBus) return;
+  decodeTrack(k).then(() => { if (wantTrack === k) playTrack(k); }).catch(() => {});
+}
 function synthFallback() { if (!trackOn && seqBus) seqBus.gain.setTargetAtTime(1, AC.currentTime, 0.3); }
 async function loadTrack() {
   const late = setTimeout(synthFallback, 6000);   // a slow connection: play the synth tune meanwhile; the track takes over when it arrives
   try {
-    const data = await trackData;
-    trackBuf = await new Promise((res, rej) => { const p = AC.decodeAudioData(data, res, rej); if (p && p.catch) p.catch(rej); });   // callback form for older Safari
-    if (!TRACK.loopEnd || TRACK.loopEnd > trackBuf.duration) TRACK.loopEnd = trackBuf.duration;
-    trackOn = true; trackNext = AC.currentTime + 0.3; trackSync = true;
-    seqBus.gain.setTargetAtTime(0, AC.currentTime, 0.4);           // the synth tune bows out
-    setMood({});                                                     // brings the track's gain up (respecting the music switch)
-    pumpTrack(); trackTimer = setInterval(pumpTrack, 500);
+    const k = wantTrack; await decodeTrack(k);
+    if (k === wantTrack) playTrack(k);
   } catch (e) { trackOn = false; synthFallback(); }                  // no track: the synthesised tune plays
   clearTimeout(late);
 }
@@ -420,6 +444,7 @@ function pumpTrack() {
   g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(1, t + xf);
   g.gain.setValueAtTime(1, t + len - xf); g.gain.linearRampToValueAtTime(0, t + len);
   src.connect(g); g.connect(trackG); src.start(t, TRACK.loopStart, len); src.stop(t + len + 0.05);
+  live = live.filter((p) => p.end > now); live.push({ src, g, end: t + len });
   trackNext = t + len - xf;
 }
 export function setMusic(on) {

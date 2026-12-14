@@ -36,22 +36,26 @@ export const COURSES = {
     wreck: { a: 22, b: 24 },
     tide: { br: 2, at: [0.32, 0.68] }
   },
+  // the crescent: out along the outer arc on the wind, a hairpin round the east horn (or the rock gap across it),
+  // back along the inner arc through chicanes and the wreck, round the whirlpool in the west horn. Across the bay
+  // a straight cut is barred by sandbars that drown and surface again with the tide, every few seconds.
   crescent: {
-    name: '三日月の入り江', aw: 178, az: 116, cam: 1.15, tk: { galleon: 1.015, ghost: 0.985, marines: 0.988, navy: 0.995 },   // 【コース別の最高速補正】 short tight laps reward other strengths than the long open storm course
+    name: '三日月の入り江', aw: 232, az: 150, cam: 1.15, tk: { galleon: 1.06, sloop: 0.975 },   // 【コース別の最高速補正】 tight bends favour the nimble sloop over the heavy galleon
     path: [
-      [-70, 88, 17, 1], [-10, 93, 17], [50, 90, 17], [105, 74, 16, 1], [138, 44, 15], [150, 6, 14],
-      [134, -24, 11, 1], [150, -54, 11], [128, -86, 14], [84, -97, 16, 1], [46, -84, 15], [12, -56, 15],
-      [-24, -74, 15], [-62, -96, 16, 1], [-110, -94, 16], [-150, -68, 15], [-160, -26, 14, 1], [-140, 6, 12],
-      [-104, 10, 11], [-92, 40, 12, 1], [-120, 62, 14], [-112, 86, 16]
+      [-120, -70, 14, 1], [-60, -100, 14], [0, -110, 13], [60, -100, 13], [115, -72, 13], [160, -30, 12, 1], [185, 15, 11], [190, 60, 10],
+      [175, 95, 10], [145, 92, 10], [120, 60, 10, 1], [100, 22, 10], [78, -2, 9], [60, -30, 9], [25, -25, 10], [0, -45, 10],
+      [-30, -25, 9], [-60, -35, 9], [-95, -5, 10], [-110, 35, 11], [-125, 75, 14, 1], [-160, 100, 22], [-200, 80, 24], [-208, 32, 18],
+      [-190, -20, 14], [-160, -50, 14]
     ],
-    // a narrow channel straight across the top of the crescent bay: shorter, but tight and studded with rocks
-    branches: [{ path: [[68, -101], [36, -106], [6, -107], [-22, -106], [-48, -101]], hw: 6.5, from: 9, to: 13, kind: 'gap' }],
-    // rocks inside the channel (x, z, r) and scenery islands (x, z, r): islands that would block a channel are dropped
-    hazards: [[20, 93, 2.6], [-40, 90, 2.4], [146, 24, 2.6], [142, -40, 2.2], [-6, -64, 2.6], [-150, -48, 2.6], [-118, 70, 2.4], [16, -107, 1.9], [-14, -105, 1.9]],
-    isles: [[0, 22, 17], [-52, 32, 9], [62, 26, 12], [92, -36, 9], [-96, -46, 11], [34, -28, 8], [-40, -22, 8], [100, 18, 6], [-12, -24, 5],
-      [168, 104, 8], [-168, 106, 7], [170, -104, 7], [-170, -108, 6], [168, 70, 6], [-170, 40, 6], [0, -112, 4], [90, 110, 5], [-60, 112, 5]],
-    // crate rows: centre-line segment index and how far along it (0..1)
-    boxes: [[0, 0.6], [4, 0.5], [10, 0.5], [15, 0.5], [19, 0.4]]
+    branches: [
+      { path: [[186, 22], [166, 32], [148, 44], [130, 56]], hw: 6.5, from: 6, to: 10, kind: 'gap' },
+      { path: [[110, 42], [55, 50], [0, 52], [-55, 50], [-104, 50], [-122, 62]], hw: 8, from: 10, to: 20, kind: 'tide' }
+    ],
+    hazards: [[160, 38, 1.9], [146, 50, 1.8], [70, -15, 2.2], [-45, -30, 2.2], [-15, -33, 2.0], [30, -108, 2.6], [-90, -88, 2.4], [-198, 55, 2.4], [140, -52, 2.4]],
+    isles: [[0, 8, 14], [100, -40, 10], [-100, -48, 10], [150, 30, 4]], scatter: 26,
+    boxes: [[1, 0.5], [8, 0.5], [13, 0.5], [18, 0.5], [24, 0.5]], bboxes: [[1, 0.5]],
+    vortex: [-180, 82, 18, -1], winds: [{ a: 0, b: 3, side: 1 }, { a: 23, b: 25, side: -1 }],
+    wreck: { a: 15, b: 16 }, tide: { br: 1, at: [0.3, 0.7], cycle: 12, open: 5.5, shift: 5 }
   }
 };
 
@@ -134,7 +138,7 @@ export function genCourse(c) {
   // ---- gimmicks
   // the routes a CPU may take instead of the main line
   out.alts = (c.branches || []).map((b, i) => ({ kind: b.kind || 'gap', from: b.from, to: b.to, pts: b.path.map(([x, z]) => ({ x, z })), hw: b.hw, i })).filter((a) => a.from != null);
-  if (c.vortex) out.vortex = { x: c.vortex[0], z: c.vortex[1], r: c.vortex[2] };
+  if (c.vortex) out.vortex = { x: c.vortex[0], z: c.vortex[1], r: c.vortex[2], dir: c.vortex[3] || 1 };   // dir: the way the water turns (+1 / -1)
   // wind lanes: one side of the channel between two points of the main line, blowing along it
   out.winds = (c.winds || []).map((w) => { const pts = []; for (let i = w.a; ; i = (i + 1) % n) { pts.push(P[i]); if (i === w.b) break; } return { pts, side: w.side }; });
   // the fort's guns: shells fall on the water of the main channel within reach of its island
@@ -166,8 +170,8 @@ export function genCourse(c) {
   // the tidal cut: sandbars block a branch until the tide goes out on the second lap
   if (c.tide) {
     const pts = brs[c.tide.br].pts, hw = pts[0][2], bars = [];
-    for (const t of c.tide.at) { const p = along(pts, t); for (let l = -hw - 1; l <= hw + 1; l += 2.4) bars.push({ x: p.x - p.nz * l, z: p.z + p.nx * l, r: 1.9 }); }
-    out.tide = { br: c.tide.br, bars };
+    c.tide.at.forEach((t, row) => { const p = along(pts, t); for (let l = -hw - 1; l <= hw + 1; l += 2.4) bars.push({ x: p.x - p.nz * l, z: p.z + p.nx * l, r: 1.9, row }); });
+    out.tide = { br: c.tide.br, bars, rows: c.tide.at.length, cycle: c.tide.cycle || 0, open: c.tide.open || 0, shift: c.tide.shift || 0 };
   }
   // corner boards: on the outer wall before every sharp turn, chevrons pointing the way
   out.signs = [];
