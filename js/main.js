@@ -4,11 +4,11 @@
 // with the same seeds, so a ship breaks the same way everywhere. Each device sails its own ship(s); the room's
 // creator (the host) also runs the CPUs, the clock, the map seed, the floating buffs and the sea's threats.
 import * as THREE from 'three';
-import { Grid, hash3, rng, meshGrid } from './voxel.js?v=202612151800';
-import { TYPES, TYPE_KEYS, buildShip, SHIP_HEX, WORLD_HEX, CREWS, GLOW_IDS, buildIsland, buildRock, buildTentacle, buildBarrel, buildCrate, VI } from './designs.js?v=202612151800';
-import { sfx, unlockAudio, startMusic, setMusic, musicIsOn, setMood, musicState, setTrack } from './audio.js?v=202612151800';
-import { Net, getRoom, PeerNet, RelayNet, peerSupported, RECONNECT_T } from './net.js?v=202612151800';
-import { COURSES, COURSE_KEYS, genCourse, RACE_LAPS } from './race.js?v=202612151800';
+import { Grid, hash3, rng, meshGrid } from './voxel.js?v=202612161200';
+import { TYPES, TYPE_KEYS, buildShip, SHIP_HEX, WORLD_HEX, CREWS, GLOW_IDS, buildIsland, buildRock, buildTentacle, buildBarrel, buildCrate, VI } from './designs.js?v=202612161200';
+import { sfx, unlockAudio, startMusic, setMusic, musicIsOn, setMood, musicState, setTrack } from './audio.js?v=202612161200';
+import { Net, getRoom, PeerNet, RelayNet, peerSupported, RECONNECT_T } from './net.js?v=202612161200';
+import { COURSES, COURSE_KEYS, genCourse, RACE_LAPS } from './race.js?v=202612161200';
 window.__started = true;
 
 // ------------------------------------------------------------------ tuning
@@ -46,6 +46,10 @@ const ICONS = {
   gale: ['#..#..#', '.#..#..', '..#..#.', '...#..#', '..#..#.', '.#..#..', '#..#..#'],
   mine: ['...#...', '..###..', '.#####.', '##.#.##', '.#####.', '..###..', '...#...'],
   hook: ['..###..', '.#...#.', '.....#.', '....#..', '#..#...', '.##....', '.......'],
+  gust3: ['.#.#.#.', '.#.#.#.', '#######', '#.#.#.#', '#######', '#######', '.......'],
+  charm: ['..###..', '.#...#.', '#..#..#', '#.###.#', '#..#..#', '.#...#.', '..###..'],
+  homing: ['....#..', '.....#.', '######.', '#######', '######.', '.....#.', '....#..'],
+  thunder: ['..####.', '.####..', '####...', '..###..', '.###...', '.##....', '#......'],
   kraken: ['..##...', '.#..#..', '.#.##..', '..#....', '..#..#.', '..##.#.', '...###.'],
   pierce: ['...#...', '...#...', '...#...', '#######', '.#####.', '..###..', '...#...']
 };
@@ -404,8 +408,21 @@ const RITEMS = {
   gale: { name: '大追い風', col: '#b8f4ff', desc: '5秒間とても速く、当たった船をはね飛ばす' },
   mine: { name: '機雷樽', col: '#ff6a3a', desc: '後ろに落とす。触れた船は大きくよろめく' },
   hook: { name: '鉤縄', col: '#e7c27a', desc: '前の船に引っかけて引き寄せ、相手を遅くする' },
-  kraken: { name: 'クラーケンの角笛', col: '#c79bff', desc: '1位の船をクラーケンが捕まえる（大追い風中は効かない）' }
+  kraken: { name: 'クラーケンの角笛', col: '#c79bff', desc: '1位の船をクラーケンが捕まえる（大追い風中は効かない）' },
+  gust3: { name: '三連の瓶', col: '#7fe8ff', desc: '追い風の瓶が3本。続けて使える', n: 3 },
+  charm: { name: '守りのお守り', col: '#9fffd0', desc: '12秒間、機雷・体当たり・砲撃などを1回だけ防ぐ' },
+  homing: { name: '追尾砲弾', col: '#ff8f5a', desc: 'すぐ前の順位の船を追いかけて当たる' },
+  thunder: { name: '雷雲', col: '#fff27a', desc: '自分より前の船すべてに雷。よろめいてしばらく遅くなる' }
 };
+const RITEM_MAX = 2;   // 【持てるアイテムの数】
+// what a crate gives, by place: the further back, the stronger. q = 0 for the leader, 1 for the last ship
+const ITEM_BANDS = [   // 【順位帯の上限（割合）】と【出る重み】
+  [0.2, { mine: 35, shot: 25, charm: 25, gust: 15 }],
+  [0.5, { shot: 20, gust: 22, mine: 13, hook: 18, charm: 12, homing: 15 }],
+  [0.8, { gust: 12, gust3: 20, hook: 16, homing: 20, gale: 16, kraken: 8, charm: 8 }],
+  [1.01, { gust3: 22, gale: 22, homing: 14, kraken: 17, thunder: 17, hook: 8 }]
+];
+const CHARM_T = 12, HOMING = { speed: 46, hit: 1.0, slow: 1.2 }, THUNDER = { reel: 0.8, slow: 2.6 };   // 【お守りの秒数】【追尾砲弾の速さ・よろめき・減速秒】【雷のよろめき・減速秒】
 // catching up: a ship far behind the leader rides a following current (everyone, players and CPUs alike).
 // The help grows with the distance along the course, not with the place, so a close pack gets none.
 const CATCH = { from: 35, span: 230, max: 0.12 };   // 【追い潮が始まる差（距離）】【最大になるまでの差】【最大の速さ（割合）】
@@ -461,6 +478,33 @@ const raceArrow = new THREE.Mesh(arrowGeo, new THREE.MeshBasicMaterial({ color: 
 raceArrow.rotation.order = 'YXZ'; raceArrow.scale.setScalar(1.9); raceArrow.renderOrder = 5; raceArrow.visible = false; scene.add(raceArrow);
 const gatePosts = (g) => [[g.x - g.nz * g.hw, g.z + g.nx * g.hw], [g.x + g.nz * g.hw, g.z - g.nx * g.hw]];
 let boxGeo = null, mineGeo = null;
+// the finish (it is also the start): chequered towers, a chequered banner between them, a chequered band on the water
+// and GOAL written large on the water just past the line, so it reads from anywhere on screen
+function checkerTex(cols, rows, label) {
+  const cv = document.createElement('canvas'), S = 16; cv.width = cols * S; cv.height = rows * S; const x = cv.getContext('2d');
+  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) { x.fillStyle = (i + j) % 2 ? '#f4f1e8' : '#1c1c22'; x.fillRect(i * S, j * S, S, S); }
+  if (label) { x.font = 'bold ' + (rows * S * 0.78) + 'px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineWidth = rows * S * 0.16; x.strokeStyle = '#1c1c22'; x.strokeText(label, cv.width / 2, cv.height / 2 + 2); x.fillStyle = '#ffd23a'; x.fillText(label, cv.width / 2, cv.height / 2 + 2); }
+  const t = new THREE.CanvasTexture(cv); t.magFilter = THREE.NearestFilter; t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+function textTex(label) {
+  const cv = document.createElement('canvas'); cv.width = 256; cv.height = 96; const x = cv.getContext('2d');
+  x.font = 'bold 84px sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.lineJoin = 'round';
+  x.lineWidth = 16; x.strokeStyle = '#1c1c22'; x.strokeText(label, 128, 52); x.fillStyle = '#fff6c8'; x.fillText(label, 128, 52);
+  const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; return t;
+}
+const FINISH = { tower: 13, band: 3.2 };   // 【ゴールの塔の高さ】【水面の市松帯の幅】
+function buildFinish(g) {
+  const yaw = Math.atan2(-g.nz, g.nx), L = [], add = (m) => { m.userData.dispose = true; scene.add(m); world.meshes.push(m); };
+  for (const [x, z] of gatePosts(g)) for (let k = 0; k < FINISH.tower / 1.3; k++) L.push([x, 0.65 + k * 1.3, z, 1.9, 1.3, 1.9, (k % 2) ? '#f4f1e8' : '#1c1c22']);
+  for (const [x, z] of gatePosts(g)) L.push([x, FINISH.tower + 1.2, z, 0.25, 2.4, 0.25, '#4a3020'], [x + 1.1, FINISH.tower + 1.8, z, 2, 1.2, 0.15, '#f4f1e8']);
+  boxMesh(L);
+  const span = g.hw * 2, ban = new THREE.Mesh(new THREE.BoxGeometry(span, 2.6, 0.5), new THREE.MeshBasicMaterial({ map: checkerTex(Math.max(8, Math.round(span / 1.3)), 2, 'GOAL') }));
+  ban.position.set(g.x, FINISH.tower - 0.4, g.z); ban.rotation.y = yaw + Math.PI / 2; add(ban);
+  const band = new THREE.Mesh(new THREE.PlaneGeometry(span, FINISH.band), new THREE.MeshBasicMaterial({ map: checkerTex(Math.max(8, Math.round(span / 1.6)), 2), depthWrite: false }));
+  band.rotation.order = 'YXZ'; band.rotation.set(-Math.PI / 2, yaw + Math.PI / 2, 0); band.position.set(g.x, 0.22, g.z); add(band);
+  const w = Math.min(18, g.hw * 1.1), lab = new THREE.Mesh(new THREE.PlaneGeometry(w, w * 0.375), new THREE.MeshBasicMaterial({ map: textTex('GOAL'), transparent: true, depthWrite: false }));
+  lab.rotation.x = -Math.PI / 2; lab.position.set(g.x + g.nx * (FINISH.band + w * 0.3), 0.25, g.z + g.nz * (FINISH.band + w * 0.3)); add(lab);
+}
 let rboxes = [], mines = [], ropes = [], mineSeq = 0;
 function buildCourse(key, w = 1) {
   const c = courseOf(key, w);
@@ -482,6 +526,7 @@ function buildCourse(key, w = 1) {
     for (let k = 1; k <= NF; k++) { const t = k / (NF + 1); dummy.position.set(ax + (bx - ax) * t, 0.08, az + (bz - az) * t); dummy.scale.set(1, 1, 1); dummy.updateMatrix(); buoys.setMatrixAt(bi, dummy.matrix); buoys.setColorAt(bi++, gi === 0 ? (k % 2 ? GATE_COLS.blk : GATE_COLS.buoy2) : (k % 2 ? GATE_COLS.buoy : GATE_COLS.buoy2)); }
   });
   for (const m of [posts, buoys]) { m.castShadow = true; m.userData.dispose = true; scene.add(m); world.meshes.push(m); }
+  buildFinish(c.gates[0]);
   // crates
   if (!boxGeo) { const gold = C('#ffd23a'); boxGeo = meshGrid(buildCrate(), (id) => (id === 42 ? gold : worldColor(id)), 0.22, 4, 0, 4).geo; const red = C('#d83a2a'); mineGeo = meshGrid(buildBarrel(), (id) => (id === 42 ? red : worldColor(id)), 0.2, 4, 0, 4).geo; }
   rboxes = c.boxes.map((b, i) => { const m = new THREE.Mesh(boxGeo, voxMat); m.position.set(b.x, 0.2, b.z); m.castShadow = true; scene.add(m); world.meshes.push(m); return { x: b.x, z: b.z, m, back: 0, i }; });
@@ -513,7 +558,7 @@ function raceGate(s, px, pz) {   // did this own ship just sail through its next
     return;
   }
   if (s !== me) return;
-  if (rc.c > 1 && rc.c % NG === 1) { const lap = raceLap(rc); banner(lap === RACE_LAPS ? '最終ラップ！' : 'LAP ' + lap + '/' + RACE_LAPS, 1.6); sfx.horn(); }
+  if (rc.c > 1 && rc.c % NG === 1) { const lap = raceLap(rc); banner(lap === RACE_LAPS ? '最終ラップ！ ゴールは白黒のゲート' : 'LAP ' + lap + '/' + RACE_LAPS, 1.6); sfx.horn(); }
   else if (rc.c > 1) sfx.pop();
 }
 // how far along the course: gates passed, plus the fraction of the way along the centre line to the next gate
@@ -551,7 +596,7 @@ const fmtT = (t) => Math.floor(t / 60) + ':' + (t % 60).toFixed(1).padStart(4, '
 // ---- crates and race items
 function rollItem(s) {
   const rk = raceRank(), n = Math.max(2, rk.length), q = Math.max(0, rk.indexOf(s.id)) / (n - 1);
-  const W = q < 0.25 ? { mine: 45, shot: 35, gust: 20 } : q < 0.7 ? { shot: 28, gust: 30, mine: 17, hook: 25 } : { gust: 20, hook: 28, gale: 27, shot: 8, kraken: 17 };
+  const W = ITEM_BANDS.find((b) => q < b[0])[1];
   let r = Math.random() * Object.values(W).reduce((a, b) => a + b, 0);
   for (const k in W) { r -= W[k]; if (r <= 0) return k; }
   return 'gust';
@@ -563,21 +608,25 @@ function updateBoxes(dt) {
     for (const s of ships) {
       if (!s.alive || s.axisDist(b.x, b.z) > s.rad + 1.6) continue;
       b.back = 3; b.m.visible = false; sparksAt(new THREE.Vector3(b.x, 1, b.z), 14);
-      if (s.own && !s.ritem && !s.ammo && phase === 'play') giveRItem(s, rollItem(s));
+      if (s.own && s.ritems.length < RITEM_MAX && phase === 'play') giveRItem(s, rollItem(s));
       break;
     }
   }
 }
 function giveRItem(s, t) {
   if (t === 'shot') { SIM.items.shot = (SIM.items.shot || 0) + 1; }
-  if (t === 'shot') { const k = ['bomb', 'chain', 'flame', 'grape'][(Math.random() * 4) | 0]; s.ammo = { t: k, n: 3 }; if (s === me) { sfx.buff(); toast('砲弾：' + AMMO[k].name + ' ×3（右側タップで撃つ）', AMMO[k].col); } return; }
-  s.ritem = t; s.ritemT = matchT;
+  if (t === 'shot') {   // shells go to the guns, not to an item slot (more shells add to the ones aboard)
+    if (s.ammo) { s.ammo.n = Math.min(6, s.ammo.n + 3); if (s === me) { sfx.buff(); toast('砲弾：' + AMMO[s.ammo.t].name + ' ×' + s.ammo.n, AMMO[s.ammo.t].col); } return; }
+    const k = ['bomb', 'chain', 'flame', 'grape'][(Math.random() * 4) | 0]; s.ammo = { t: k, n: 3 }; if (s === me) { sfx.buff(); toast('砲弾：' + AMMO[k].name + ' ×3（右側タップで撃つ）', AMMO[k].col); } return;
+  }
+  s.ritems.push({ t, n: RITEMS[t].n || 1 }); if (s.ritems.length === 1) s.ritemT = matchT;
   if (s === me) { sfx.buff(); toast(RITEMS[t].name + '：' + RITEMS[t].desc, RITEMS[t].col); }
 }
 function useRItem(s) {
-  const t = s.ritem; if (!t || !s.alive || phase !== 'play' || holdT > 0) return false;
-  s.ritem = null; SIM.items[t] = (SIM.items[t] || 0) + 1;
-  if (t === 'gust') { s.bst = 1; s.boosting = false; startBoost(s); }
+  const it = s.ritems[0]; if (!it || !s.alive || phase !== 'play' || holdT > 0) return false;
+  const t = it.t; SIM.items[t] = (SIM.items[t] || 0) + 1;
+  if (--it.n <= 0) { s.ritems.shift(); s.ritemT = matchT; }
+  if (t === 'gust' || t === 'gust3') { s.bst = 1; s.boosting = false; startBoost(s); }
   else if (t === 'gale') { s.gale = 5; s.boosting = false; if (s === me) { sfx.boost(); shake = Math.max(shake, 0.4); banner('大追い風！', 1.2); } }
   else if (t === 'mine') { const f = s.fwd(), x = r2(s.x - f.x * (s.half + 2.5)), z = r2(s.z - f.z * (s.half + 2.5)), id = s.id + ':' + (++mineSeq); addMine(id, s.id, x, z); pushOp(s, ['x', id, x, z]); if (s === me) sfx.pop(); }
   else if (t === 'hook') {
@@ -591,9 +640,71 @@ function useRItem(s) {
     const lead = raceRank().find((id) => meta[id].rc && meta[id].rc.f == null && id !== s.id);
     if (lead) { pushOp(s, ['kr', lead]); callKraken(s, lead); } else if (s === me) toast('角笛は空振り', '#c79bff');
   }
+  else if (t === 'charm') { s.charm = CHARM_T; if (s === me) { sfx.buff(); toast('お守りが光っている（' + CHARM_T + '秒）', '#9fffd0'); } }
+  else if (t === 'homing') {   // the ship one place ahead (still racing and afloat)
+    const rk = raceRank().filter((id) => { const o = byId(id); return id === s.id || (o && o.alive && meta[id].rc && meta[id].rc.f == null); }), i = rk.indexOf(s.id), tid = i > 0 ? rk[i - 1] : null;
+    if (tid) { pushOp(s, ['hm', tid]); launchHoming(s, tid); if (s === me) sfx.special(); } else if (s === me) toast('前に船がいない（空振り）', '#ff8f5a');
+  }
+  else if (t === 'thunder') {
+    const my = raceProg(s.id), ids = ships.filter((o) => o !== s && o.alive && !o.npc && !raceDone(o) && raceProg(o.id) > my).map((o) => o.id);
+    pushOp(s, ['th', ids.join(',')]); strikeThunder(s, ids);
+  }
   return true;
 }
-function hookHit(v, by) { v.slowT = 1.6 / (RS(v).tough || 1); if (v === me) toast(by.name + ' の鉤縄に引っかかった！', '#ff8a7a'); }
+// the charm: the next blow that would knock the ship about is turned aside (and spent)
+function charmed(s) {
+  if (!(s.charm > 0)) return false;
+  s.charm = 0; const p = new THREE.Vector3(s.x, 1, s.z); sparksAt(p, 26, null, true); ring(p, 16, s.half + 4, 0.5, 0.35);
+  if (s === me) { toast('お守りが守ってくれた！', '#9fffd0'); sfx.buff(); }
+  return true;
+}
+// the homing shell: flies from the shooter to the ship ahead on every device; the target's owner takes the hit
+const homings = [];
+const homingGeo = new THREE.IcosahedronGeometry(0.7, 1), homingMat = new THREE.MeshBasicMaterial({ color: '#ff8f5a' });
+function launchHoming(by, tid) {
+  if (!by || !byId(tid)) return;
+  const m = new THREE.Mesh(homingGeo, homingMat); m.position.set(by.x, 2, by.z); scene.add(m);
+  homings.push({ tid, m, x: by.x, z: by.z, t: 0 });
+  const v = byId(tid); if (v === me) toast(by.name + ' の追尾砲弾が来る！', '#ff8f5a');
+}
+function updateHomings(dt) {
+  for (const h of homings) {
+    const v = byId(h.tid); h.t += dt;
+    if (!v || !v.alive || h.t > 6) { h.done = true; continue; }
+    const dx = v.x - h.x, dz = v.z - h.z, d = Math.hypot(dx, dz), step = (HOMING.speed + Math.max(0, v.v)) * dt;
+    if (d <= step + v.rad) {
+      h.done = true; const p = new THREE.Vector3(v.x, 1, v.z);
+      fireAt(p, 18, { burst: 2, big: 1.4 }); smokeAt(p, 6); splash(p, 16, true); sfx.explode(hearVol(p), hearPan(p));
+      if (v.own && !(v.gale > 0) && spinOut(v, HOMING.hit) !== 'g') { v.slowT = Math.max(v.slowT || 0, HOMING.slow); if (v === me) toast('追尾砲弾が当たった！', '#ff8a7a'); }
+      continue;
+    }
+    h.x += dx / d * step; h.z += dz / d * step;
+    h.m.position.set(h.x, 2 + Math.sin(Math.min(1, h.t * 2) * Math.PI) * 2, h.z);
+    if (Math.random() < dt * 30) smokeAt(new THREE.Vector3(h.x, 2, h.z), 1);
+  }
+  for (const h of homings) if (h.done) scene.remove(h.m);
+  for (let i = homings.length - 1; i >= 0; i--) if (homings[i].done) homings.splice(i, 1);
+}
+function boltFx(x, z) {   // a jagged bolt from the sky to the water
+  const top = new THREE.Vector3(x + rnd(-3, 3), 26, z + rnd(-3, 3)); let prev = top.clone();
+  for (let k = 1; k <= 9; k++) {
+    const q = new THREE.Vector3().lerpVectors(top, new THREE.Vector3(x, 0.3, z), k / 9); if (k < 9) { q.x += rnd(-1.4, 1.4); q.z += rnd(-1.4, 1.4); }
+    for (let j = 0; j < 7; j++) P.fire.add({ p: new THREE.Vector3().lerpVectors(prev, q, j / 7), v: new THREE.Vector3(), t: 0, life: rnd(0.18, 0.3), s: 0.42, color: j % 3 ? C('#ffffff') : C('#bfe2ff') });
+    prev = q;
+  }
+  const p = new THREE.Vector3(x, 0, z); splash(p, 16, true); sparksAt(new THREE.Vector3(x, 1, z), 20);
+}
+function strikeThunder(by, ids) {   // every ship ahead of the caller: a bolt each, and their owners take the blow
+  flashT = Math.max(flashT, 0.3); sfx.zap(1); shake = Math.max(shake, 0.35);
+  if (!ids.length && by === me) toast('前に船がいない（空振り）', '#fff27a');
+  for (const id of ids) {
+    const v = byId(id); if (!v || !v.alive) continue;
+    boltFx(v.x, v.z);
+    if (v.own && !(v.gale > 0) && spinOut(v, THUNDER.reel) !== 'g') { v.slowT = Math.max(v.slowT || 0, THUNDER.slow / (RS(v).tough || 1)); if (v === me) toast(by.name + ' の雷雲！ 帆がしぼんだ', '#fff27a'); }
+  }
+  if (by === me && ids.length) toast('雷雲！ 前の ' + ids.length + ' 隻に落雷', '#fff27a');
+}
+function hookHit(v, by) { if (charmed(v)) return; v.slowT = 1.6 / (RS(v).tough || 1); if (v === me) toast(by.name + ' の鉤縄に引っかかった！', '#ff8a7a'); }
 function addRope(a, b) {
   const g = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), line = new THREE.Line(g, new THREE.LineBasicMaterial({ color: '#e7c27a' }));
   scene.add(line); ropes.push({ a, b, line, t: 1.1 });
@@ -615,6 +726,7 @@ function popMine(id, fx) {
 const REEL = { yaw: 0.55, heel: 0.34, rocks: 2.5 };   // 【横滑りの角度】【傾きの大きさ】【揺り返しの回数】
 function spinOut(s, t, side, whirl) {
   if (!s.own || s.gale > 0 || (s.stun || 0) > 0) return;
+  if (raceOn() && charmed(s)) return 'g';
   SIM.spins++; s.stun = t / (RS(s).tough || 1); s.stun0 = s.stun; s.boosting = false; s.mb = 0; s.dc = 0;
   s.stunH = s.h; s.stunS = side || (Math.random() < 0.5 ? -1 : 1); s.stunW = !!whirl;
   reelFx(s, s.stunS);
@@ -634,7 +746,7 @@ function updateRaceShip(s, dt) {   // per own ship, after it moved: the course, 
   for (const m of mines) if (m.t > 0.6 || m.owner !== s.id) { if (Math.hypot(m.x - s.x, m.z - s.z) < s.rad + 1.4 || s.axisDist(m.x, m.z) < s.rad + 1.0) {
     popMine(m.id, true); pushOp(s, ['xx', m.id]);
     if (s.gale > 0) break;
-    spinOut(s, 1.1); if (s.shield <= 0) ownHit(s, Math.floor(s.L / 2), s.WL + 2, s.W / 2 | 0, 2.2, m.owner, new THREE.Vector3(0, 0, 1), 0);
+    if (spinOut(s, 1.1) !== 'g' && s.shield <= 0) ownHit(s, Math.floor(s.L / 2), s.WL + 2, s.W / 2 | 0, 2.2, m.owner, new THREE.Vector3(0, 0, 1), 0);
     if (s === me) toast('機雷樽にぶつかった！', '#ff8a7a');
     break;
   } }
@@ -651,7 +763,7 @@ function updateRaceShip(s, dt) {   // per own ship, after it moved: the course, 
   if (s.ss > 0.8 && Math.random() < dt * 25) { const f = s.fwd(), p = new THREE.Vector3(s.x + rnd(-1.5, 1.5) + f.x * s.half, rnd(0.5, 2.5), s.z + rnd(-1.5, 1.5) + f.z * s.half); P.sparks.add({ p, v: f.clone().multiplyScalar(-rnd(8, 14)), t: 0, life: 0.3, color: C('#e8fbff') }); }
 }
 function updateRace(dt) {
-  updateBoxes(dt); updateCourseFx(dt); updateKraken(dt);
+  updateBoxes(dt); updateCourseFx(dt); updateKraken(dt); updateHomings(dt);
   for (const m of mines) { m.t += dt; m.m.position.y = Math.sin(time * 2 + m.x) * 0.1; m.m.rotation.y += dt * 0.4; }
   for (const m of mines.slice()) if (m.t > 50) popMine(m.id, false);
   for (const r of ropes) { r.t -= dt; const a = byId(r.a), b = byId(r.b); if (a && b) { const p = r.line.geometry.attributes.position; p.setXYZ(0, a.x, 1.6, a.z); p.setXYZ(1, b.x, 1.6, b.z); p.needsUpdate = true; } }
@@ -893,7 +1005,7 @@ class Ship {
     this.alive = true; this.deadT = 0; this.aiT = Math.random(); this.wakeT = 0; this.inv = new THREE.Matrix4();
     this.ops = []; this.opSeq = 0; this.applied = 0; this.pendRep = 0; this.repFlushT = 0; this.vols = []; this.volSeq = 0; this.seenVol = 0;
     this.buffs = { fire: 0, power: 0, wind: 0, guard: 0, sight: 0 }; this.shield = 2.5; this.lastHitBy = null; this.lastHitT = -99;
-    this.ammo = null; this.debuff = { slow: 0, burn: 0 }; this.burnT = 0; this.whirlT = 0; this.fl = 0; this.board = null; this.boardCd = {}; this.flashT = 0; this.net = null; this.smokeT = 0; this.auraT = 0; this.whirlT = 0; this.struck = {}; this.bst = 1; this.boosting = false; this.ramCd = {}; this.passT = {};
+    this.ammo = null; this.debuff = { slow: 0, burn: 0 }; this.burnT = 0; this.whirlT = 0; this.fl = 0; this.board = null; this.boardCd = {}; this.flashT = 0; this.net = null; this.smokeT = 0; this.auraT = 0; this.whirlT = 0; this.struck = {}; this.bst = 1; this.boosting = false; this.ramCd = {}; this.passT = {}; this.ritems = []; this.charm = 0;
     this.label = makeLabel(this);
     this.aura = new THREE.Mesh(auraGeo, new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.7, depthWrite: false })); this.aura.rotation.x = -Math.PI / 2; this.aura.rotation.order = 'YXZ'; this.aura.visible = false; scene.add(this.aura);
     this.place();
@@ -938,7 +1050,7 @@ class Ship {
 }
 const auraGeo = new THREE.RingGeometry(0.86, 1, 40);
 let HULL_W = 0.8, FLOOD_K = 0.3, FLOOD_DMG = 0.8;   // hull loss weight in HP, flooding speed, extra damage taken when full of water
-function flagsOf(s) { if (!s.own) return s.fl || 0; let f = 0; if (s.buffs.fire > 0) f |= FL.fire; if (s.buffs.power > 0) f |= FL.power; if (s.buffs.wind > 0) f |= FL.wind; if (s.buffs.guard > 0) f |= FL.guard; if (s.buffs.sight > 0) f |= FL.sight; if (s.debuff.slow > 0) f |= FL.slow; if (s.debuff.burn > 0) f |= FL.burn; if (s.boosting || s.gale > 0 || s.mb > 0) f |= FL.boost; if (s.air > 0) f |= FL.air; if (s.stun > 0) f |= FL.reel; return f; }
+function flagsOf(s) { if (!s.own) return s.fl || 0; let f = 0; if (s.buffs.fire > 0) f |= FL.fire; if (s.buffs.power > 0) f |= FL.power; if (s.buffs.wind > 0) f |= FL.wind; if (s.buffs.guard > 0 || s.charm > 0) f |= FL.guard; if (s.buffs.sight > 0) f |= FL.sight; if (s.debuff.slow > 0) f |= FL.slow; if (s.debuff.burn > 0) f |= FL.burn; if (s.boosting || s.gale > 0 || s.mb > 0) f |= FL.boost; if (s.air > 0) f |= FL.air; if (s.stun > 0) f |= FL.reel; return f; }
 function makeLabel(s) {
   const d = document.createElement('div'); d.className = 'slabel';
   const n = document.createElement('b'); n.textContent = s.name; n.style.color = CREWS[s.crew].css;
@@ -1064,7 +1176,7 @@ function ramFx(px, pz, a, v) {
 let RAM_R = 2.9, RAM_K = 1.2, RAM_Y = 3, NO_BOOST = false;   // 【体当たりの穴の大きさ】【速さによる上乗せ】【穴の高さ（喫水線から）】 (voxels; a cannonball makes about 3)
 function applyRam(v, a, imp, px, pz) {
   if (!v.alive || !v.own) return;
-  if (raceOn()) { const r = v.right(); spinOut(v, 0.6 * clamp(RS(a).mass / RS(v).mass, 0.6, 1.5), (a.x - v.x) * r.x + (a.z - v.z) * r.z > 0 ? -1 : 1); }
+  if (raceOn()) { const r = v.right(); if (spinOut(v, 0.6 * clamp(RS(a).mass / RS(v).mass, 0.6, 1.5), (a.x - v.x) * r.x + (a.z - v.z) * r.z > 0 ? -1 : 1) === 'g') { v.passT[a.id] = time + RAM_PASS; ramFx(px, pz, a, v); return; } }
   const k = clamp((imp - 8) / 8, 0, 1), r = (raceOn() ? 0.55 : 1) * (RAM_R + RAM_K * k) * Math.sqrt(a.size || 1) * (v.st.armor || 1) * (v.buffs.guard > 0 ? 0.6 : 1);
   const [vx, , vz] = v.toVox(v.local(new THREE.Vector3(px, 0, pz)));
   // aim the hole at the planking nearest the bow that struck (the contact point can lie outside a narrow bow or stern)
@@ -1674,7 +1786,7 @@ function aiRace(s, dt) {
     const pa = W[(ia + n - 1) % n], sx = b.x - pa.x, sz = b.z - pa.z, l = Math.hypot(sx, sz) || 1, ln = lnK * PTH[ia][2] * (gp ? 0.5 : 1); tx += -sz / l * ln; tz += sx / l * ln;
   }
   let want = back != null ? back : head(tx, tz);
-  if (back == null && !s.ritem && !s.ammo) for (const bx of rboxes) { if (bx.back > 0) continue; const di = Math.hypot(bx.x - s.x, bx.z - s.z); if (di < 22 && Math.abs(wrap(head(bx.x, bx.z) - want)) < 0.4) { want = head(bx.x, bx.z); break; } }
+  if (back == null && s.ritems.length < RITEM_MAX) for (const bx of rboxes) { if (bx.back > 0) continue; const di = Math.hypot(bx.x - s.x, bx.z - s.z); if (di < 22 && Math.abs(wrap(head(bx.x, bx.z) - want)) < 0.4) { want = head(bx.x, bx.z); break; } }
   for (const m of mines) { const dm = Math.hypot(m.x - s.x, m.z - s.z); if (dm < 16 && Math.abs(wrap(head(m.x, m.z) - s.h)) < 0.35 && L.smart) { want = s.h + (wrap(head(m.x, m.z) - s.h) >= 0 ? -0.6 : 0.6); break; } }   // steer round a mine ahead
   if (course.fort && L.smart && Math.hypot(course.fort.x - s.x, course.fort.z - s.z) < 80) for (let kk = Math.ceil((matchT - FORT.fly * 0.75) / FORT.per); kk <= Math.floor(matchT / FORT.per); kk++) {   // a shell's red ring on the water ahead
     if (kk < 1) continue; const [mx, mz] = fortTarget(kk), dm = Math.hypot(mx - s.x, mz - s.z), rel = wrap(head(mx, mz) - s.h);
@@ -1716,12 +1828,16 @@ function aiRace(s, dt) {
     if (steerOk && clear && (ramIt || jumpRun || (straight && s.bst > [0.98, 0.9, 0.7][cpuLevel] && Math.random() < dt * (L.smart ? 2 : 0.6)))) o.boost = true;
   }
   // items
-  if (go && s.ritem) {
+  const ri = s.ritems[0] ? s.ritems[0].t : null;
+  if (go && ri) {
     const held = matchT - (s.ritemT || 0);
-    if (s.ritem === 'gust' || s.ritem === 'gale') { if ((steerOk && clear && straight && !s.boosting) || held > 9) o.special = true; }
-    else if (s.ritem === 'mine') { let chaser = false; for (const x of ships) if (x !== s && x.alive) { const dx = x.x - s.x, dz = x.z - s.z, dd = Math.hypot(dx, dz); if (dd < 18 && Math.abs(wrap(Math.atan2(-dz, dx) - s.h)) > 2.4) chaser = true; } if (chaser || held > 7) o.special = true; }
-    else if (s.ritem === 'kraken') { if (held > 1.5) o.special = true; }
-    else if (s.ritem === 'hook') { const my = raceProg(s.id); if (ships.some((x) => foeOk(s, x) && Math.hypot(x.x - s.x, x.z - s.z) < 44 && Math.abs(wrap(head(x.x, x.z) - s.h)) < 0.8 && raceProg(x.id) > my) || held > 10) o.special = true; }
+    if (ri === 'gust' || ri === 'gust3' || ri === 'gale') { if ((steerOk && clear && straight && !s.boosting) || held > 9) o.special = true; }
+    else if (ri === 'mine') { let chaser = false; for (const x of ships) if (x !== s && x.alive) { const dx = x.x - s.x, dz = x.z - s.z, dd = Math.hypot(dx, dz); if (dd < 18 && Math.abs(wrap(Math.atan2(-dz, dx) - s.h)) > 2.4) chaser = true; } if (chaser || held > 7) o.special = true; }
+    else if (ri === 'kraken') { if (held > 1.5) o.special = true; }
+    else if (ri === 'charm') { if (held > 0.6 && !(s.charm > 0)) o.special = true; }
+    else if (ri === 'homing') { if (held > 0.8) o.special = true; }
+    else if (ri === 'thunder') { if (held > 1.2) o.special = true; }
+    else if (ri === 'hook') { const my = raceProg(s.id); if (ships.some((x) => foeOk(s, x) && Math.hypot(x.x - s.x, x.z - s.z) < 44 && Math.abs(wrap(head(x.x, x.z) - s.h)) < 0.8 && raceProg(x.id) > my) || held > 10) o.special = true; }
   }
   s.aiT -= dt;
   if (s.ammo && foe && fd < rangeOf(s) * 0.85) { const rel = wrap(head(foe.x, foe.z) - s.h), rv = s.right(), facing = (foe.x - s.x) * rv.x + (foe.z - s.z) * rv.z >= 0 ? 1 : 0;
@@ -1754,7 +1870,7 @@ function drive(s, o, dt) {
 const RB = { boost: 1.32, fill: 13, mb: 1.3, gale: 1.5, slip: 1.13, slow: 0.55, acc: 1.15, turn: 1.5 };   // 【全開の速さ】【帆がたまる秒数】【曲がり加速】【大追い風】【スリップストリーム】【鉤縄で減速】【加速の強さ】【旋回の強さ】
 function driveRace(s, o, turn, thr, dt) {
   const R = RS(s);
-  s.mb = Math.max(0, (s.mb || 0) - dt); s.gale = Math.max(0, (s.gale || 0) - dt); s.slowT = Math.max(0, (s.slowT || 0) - dt);
+  s.mb = Math.max(0, (s.mb || 0) - dt); s.gale = Math.max(0, (s.gale || 0) - dt); s.slowT = Math.max(0, (s.slowT || 0) - dt); s.charm = Math.max(0, (s.charm || 0) - dt);
   if (s.stun > 0) {
     s.stun -= dt; s.v -= s.v * Math.min(1, 2.6 * dt); s.turn = 0;
     const p = 1 - Math.max(0, s.stun) / (s.stun0 || 1);
@@ -2200,6 +2316,7 @@ function drawMinimap(dt) {
     if (GIM.tideUp.length) { mmx.fillStyle = '#e2c886'; for (const b of GIM.tideUp) mmx.fillRect(X(b.x) - 1, Z(b.z) - 1, 2, 2); }
     const rc = me && meta[me.id] && meta[me.id].rc, nx = rc && rc.f == null ? rc.c % course.gates.length : -1;
     course.gates.forEach((g, i) => { const [[ax, az], [bx, bz]] = gatePosts(g); mmx.strokeStyle = i === nx ? (blink0() ? '#ffe066' : '#fff6c8') : i === 0 ? '#f4f1e8' : '#d8a03a'; mmx.lineWidth = i === nx ? 2.5 : 1.5; mmx.beginPath(); mmx.moveTo(X(ax), Z(az)); mmx.lineTo(X(bx), Z(bz)); mmx.stroke(); });
+    { const g = course.gates[0], fx = X(g.x) - 4, fz = Z(g.z) - 12; mmx.fillStyle = '#4a3020'; mmx.fillRect(fx - 1, fz, 1, 12); for (let j = 0; j < 2; j++) for (let i = 0; i < 4; i++) { mmx.fillStyle = (i + j) % 2 ? '#f4f1e8' : '#1c1c22'; mmx.fillRect(fx + i * 2, fz + j * 2, 2, 2); } }   // the finish flag
     mmx.lineWidth = 1;
   }
   if (evActive('whirl')) { mmx.strokeStyle = '#9fe0ff'; mmx.beginPath(); mmx.arc(X(ev.x), Z(ev.z), 9 * k, 0, 6.29); mmx.stroke(); }
@@ -2292,7 +2409,9 @@ function hud(dt) {
     for (const [n, col, f, ik] of chips) { const c = document.createElement('div'); c.className = 'chip'; c.style.setProperty('--c', col); c.innerHTML = iconSVG(ik, col); const t = document.createElement('span'); t.textContent = n; const b = document.createElement('i'); b.style.width = (f * 100).toFixed(0) + '%'; c.append(t, b); box.appendChild(c); }
   }
   const sb2 = $('b-special');
-  if (raceOn() && s.ritem && phase === 'play') { const it = RITEMS[s.ritem]; sb2.hidden = false; sb2.style.setProperty('--c', it.col); if (sb2.dataset.t !== s.ritem) { sb2.dataset.t = s.ritem; $('sp-ic').innerHTML = iconSVG(s.ritem, '#05101c'); } $('sp-name').textContent = it.name; [...$('sp-pips').children].forEach((e) => e.classList.remove('f')); }
+  const ri0 = raceOn() && s.ritems[0], ri1 = raceOn() && s.ritems[1], nx = $('sp-next'), nk = ri1 ? ri1.t : '';
+  if (nx.dataset.t !== nk) { nx.dataset.t = nk; nx.hidden = !ri1; nx.innerHTML = ri1 ? iconSVG(ri1.t, RITEMS[ri1.t].col) : ''; nx.title = ri1 ? '次：' + RITEMS[ri1.t].name : ''; }
+  if (ri0 && phase === 'play') { const it = RITEMS[ri0.t]; sb2.hidden = false; sb2.style.setProperty('--c', it.col); if (sb2.dataset.t !== ri0.t) { sb2.dataset.t = ri0.t; $('sp-ic').innerHTML = iconSVG(ri0.t, '#05101c'); } $('sp-name').textContent = it.name; [...$('sp-pips').children].forEach((e, i) => e.classList.toggle('f', it.n > 1 && i < ri0.n)); }
   else if (s.ammo && phase === 'play') { sb2.hidden = false; sb2.style.setProperty('--c', AMMO[s.ammo.t].col); if (sb2.dataset.t !== s.ammo.t) { sb2.dataset.t = s.ammo.t; $('sp-ic').innerHTML = iconSVG(s.ammo.t, '#05101c'); } $('sp-name').textContent = AMMO[s.ammo.t].name; [...$('sp-pips').children].forEach((e, i) => e.classList.toggle('f', i < s.ammo.n)); } else sb2.hidden = true;
   { const bb = $('b-boost'), on = phase === 'play' && s.alive && modeOf().boost; if (bb.hidden === on) bb.hidden = !on;
     if (on) { const g = Math.round(s.bst * 100) / 100; if (bb._g !== g) { bb._g = g; bb.style.setProperty('--g', g * 360 + 'deg'); } bb.classList.toggle('ready', !s.boosting && s.bst >= BOOST.min); bb.classList.toggle('on', s.boosting); }
@@ -2322,7 +2441,8 @@ function raceHud(dt) {
   const s = me, rk = raceRank(), NG = course.gates.length, rc = rcOf(s.id);
   setText($('timer'), fmtT(phase === 'end' && rc.f != null ? rc.f : matchT));
   const pl = rk.indexOf(s.id) + 1, rp = $('racepos'); setHidden(rp, false);
-  const t = rc.f != null ? pl + '着 ゴール' : pl + '位　LAP ' + raceLap(rc) + '/' + RACE_LAPS + (s.cu > 1.02 ? '　追い潮+' + Math.round((s.cu - 1) * 100) + '%' : ''); setText(rp, t);
+  const toGo = (RACE_LAPS * NG + 1 - raceProg(s.id)) * course.len / NG, last = rc.f == null && toGo < course.len;
+  const t = rc.f != null ? pl + '着 ゴール' : pl + '位　LAP ' + raceLap(rc) + '/' + RACE_LAPS + (last ? '　ゴールまで ' + Math.max(0, Math.round(toGo / 10) * 10) + 'm' : '') + (s.cu > 1.02 ? '　追い潮+' + Math.round((s.cu - 1) * 100) + '%' : ''); setText(rp, t);
   const th = $('tidehud'), near = GIM.tideMouth && rc.f == null && s.alive && Math.hypot(GIM.tideMouth.x - s.x, GIM.tideMouth.z - s.z) < 110;
   setHidden(th, !near);
   if (near) { const sg = tideSignal(), n = Math.ceil(sg.left); setText(th, sg.go ? '砂州の近道　● 通れる　あと' + n + '秒' : '砂州の近道　● 閉じている　あと' + n + '秒で開く'); th.classList.toggle('go', sg.go); }
@@ -2336,6 +2456,7 @@ function raceHud(dt) {
   const on = phase === 'play' && s.alive && rc.f == null, g = course.gates[rc.c % NG];
   gateBeam.forEach((m, i) => { m.visible = on; if (on) { const p = gatePosts(g)[i]; m.position.set(p[0], 8, p[1]); } });
   beamMat.opacity = 0.42 + 0.18 * Math.sin(time * 6);
+  const fin = on && rc.c === RACE_LAPS * NG; beamMat.color.set(fin ? (Math.sin(time * 10) > 0 ? '#ffffff' : '#222228') : '#ffe066'); raceArrow.material.color.set(fin ? '#ffffff' : '#ffd23a');
   const dx = g.x - s.x, dz = g.z - s.z, dd = Math.hypot(dx, dz);
   raceArrow.visible = on && dd > 10;
   if (raceArrow.visible) { const r = s.half + 4.5; raceArrow.position.set(s.x + dx / dd * r, 0.2, s.z + dz / dd * r); raceArrow.rotation.set(-Math.PI / 2, Math.atan2(-dx, -dz), 0); }
@@ -2439,7 +2560,9 @@ function consume() {
       else if (o[1] === 'x') addMine(o[2], s.id, +o[3], +o[4]); else if (o[1] === 'xx') popMine(o[2], true);
       else if (o[1] === 'g') { addRope(s.id, o[2]); const v = byId(o[2]); if (v && v.own) hookHit(v, s); }
       else if (o[1] === 'k') { const v = byId(o[2]); if (v && v.own) spinOut(v, 0.9); }
-      else if (o[1] === 'kr') callKraken(s, o[2]); }
+      else if (o[1] === 'kr') callKraken(s, o[2]);
+      else if (o[1] === 'hm') launchHoming(s, o[2]);
+      else if (o[1] === 'th') strikeThunder(s, String(o[2] || '').split(',').filter(Boolean)); }
     for (const v of sh.vo || []) if (v[0] > s.seenVol) {
       s.seenVol = v[0]; const nb = spawnVolley(s, v);
       // the volley left the gun ~lat seconds ago on the shooter's screen: fly it forward so it lands where (and when) the shooter saw it
@@ -2488,6 +2611,19 @@ function clearMatch() {
   raceHide(); clearRace(); if (camK !== 1) { camK = 1; camProj(); }
   $('feed').textContent = '';
 }
+// the start grid: one row abreast across the start line when there is room, else two close rows with the second row
+// sitting in the gaps of the first. Who gets which slot is drawn (online: from the match id and the roster, so every
+// device draws the same), so nobody always starts in front or on the inside.
+const GRID = { back: 9, row2: 15, room: 5.2, max: 7, edge: 2 };   // 【線からの距離】【2列目の下がり幅】【横の最低間隔】【最大間隔】【岸との余白】
+function raceGrid(n) {
+  const g = course.gates[0], h = Math.atan2(-g.nz, g.nx), gap = (m) => Math.min(GRID.max, (2 * g.hw - 2 * GRID.edge) / Math.max(1, m));
+  const one = gap(n) >= GRID.room, rows = one ? [n] : [Math.ceil(n / 2), Math.floor(n / 2)], slots = [];
+  rows.forEach((m, r) => { const sp = gap(rows[0]); for (let i = 0; i < m; i++) { const lat = (i - (m - 1) / 2) * sp + (r && m === rows[0] ? sp / 2 : 0), back = GRID.back + r * GRID.row2; slots.push({ x: g.x - g.nx * back - g.nz * lat, z: g.z - g.nz * back + g.nx * lat, h }); } });
+  let sd = (matchId * 7919 + 13) | 0; for (const r of roster) for (const ch of String(r.i)) sd = (sd * 31 + ch.charCodeAt(0)) | 0;
+  const rr = mode === 'solo' ? Math.random : rng(sd >>> 0);
+  for (let i = slots.length - 1; i > 0; i--) { const k = (rr() * (i + 1)) | 0; [slots[i], slots[k]] = [slots[k], slots[i]]; }
+  return slots;
+}
 function startMatch(seed) {
   if (mode !== 'online' || isHost) { matchMode = gameMode; matchCourse = courseKey; }
   setTrack(matchMode === 'race' ? 'race' : 'battle');
@@ -2496,10 +2632,11 @@ function startMatch(seed) {
   if (matchMode === 'race') buildCourse(COURSES[matchCourse] ? matchCourse : COURSE_KEYS[0], wideFor(roster.length));   // (the roster is the same on every device)
   else buildWorld(seed, roster.length);
   const ck = matchMode === 'race' ? course.cam : 1; camKs = ck; if (camK !== ck) { camK = ck; camProj(); }
+  const grid = matchMode === 'race' ? raceGrid(roster.length) : null;
   roster.forEach((r, i) => {
     meta[r.i] = { name: r.nm, crew: r.c, type: r.tp, kc: {}, npc: !!r.npc, team: r.tm != null ? r.tm : null };
     const own = mode === 'solo' || (r.o ? r.o === net.me : isHost);
-    const sp = world.spawns[i % world.spawns.length];
+    const sp = grid ? grid[i] : world.spawns[i % world.spawns.length];
     const s = new Ship({ id: r.i, type: r.tp, crew: r.c, name: r.nm, own, cpu: !r.o, ep: 0, x: sp.x, z: sp.z, h: sp.h });
     ships.push(s);
     if (mode === 'solo' ? i === 0 : r.o === (net && net.me)) me = s;
