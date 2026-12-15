@@ -6,7 +6,7 @@
 // Sides: +1 is the right of the direction of travel (the outside of these clockwise courses).
 
 export const RACE_LAPS = 2;
-export const COURSE_KEYS = ['storm', 'crescent'];
+export const COURSE_KEYS = ['storm', 'crescent', 'eight', 'volcano', 'river', 'fog'];
 
 export const COURSES = {
   // a big archipelago: a whirlpool bay, a chicane, a bay that dips into the middle under a fort's guns, a rock gap,
@@ -56,6 +56,66 @@ export const COURSES = {
     boxes: [[1, 0.5], [8, 0.5], [13, 0.5], [18, 0.5], [24, 0.5]], bboxes: [[1, 0.5]],
     vortex: [-180, 82, 18, -1], winds: [{ a: 0, b: 3, side: 1 }, { a: 23, b: 25, side: -1 }],
     wreck: { a: 15, b: 16 }, tide: { br: 1, at: [0.3, 0.7], cycle: 12, open: 5.5, shift: 5 }
+  },
+  // the figure of eight: two loops round two atolls, the channel crossing itself in the middle (traffic comes across)
+  eight: {
+    name: '8の字の環礁', aw: 222, az: 120, cam: 1.15, tk: { ghost: 1.012 },
+    path: [
+      [110, -84, 16, 1], [170, -64, 14], [200, 0, 14], [170, 64, 14], [110, 86, 14, 1], [50, 56, 13], [0, 0, 15], [-50, -56, 13],
+      [-110, -86, 14, 1], [-170, -64, 14], [-200, 0, 14], [-170, 64, 14], [-110, 86, 14, 1], [-50, 56, 13], [0, 0, 15], [50, -56, 13]
+    ],
+    branches: [{ path: [[150, -34], [126, -4], [124, 34], [136, 64]], hw: 6.5, from: 1, to: 4, kind: 'gap' }],   // a cleft through the east atoll
+    hazards: [[0, 0, 2.4], [125, 16, 1.7], [-120, -80, 2.2], [150, 76, 2.2]],
+    isles: [[150, 4, 18], [86, -6, 18], [-112, 0, 34]], scatter: 16,
+    boxes: [[0, 0.55], [4, 0.6], [8, 0.55], [12, 0.6]], bboxes: [[0, 0.5]],
+    winds: [{ a: 15, b: 1, side: 1 }, { a: 7, b: 9, side: -1 }],
+    wreck: { a: 10, b: 11 }, cross: [0, 0]
+  },
+  // the volcano bay: round a smoking volcano; when it erupts, burning rocks rain on the strait that hugs its shore.
+  // In the north-west a geyser throws a ship over the reef bar of a shortcut, but only while it is blowing.
+  volcano: {
+    name: '火山の湾', aw: 232, az: 178, cam: 1.15, tk: {},
+    path: [
+      [-165, 30, 16, 1], [-170, -40, 14], [-202, -100, 15], [-160, -154, 14], [-95, -152, 13], [-30, -128, 13], [30, -118, 13, 1], [90, -138, 13],
+      [150, -114, 14], [190, -50, 13], [178, 20, 13, 1], [125, 62, 12], [60, 50, 11], [0, 62, 12, 1], [-58, 52, 11], [-112, 86, 13], [-160, 92, 14]
+    ],
+    branches: [{ path: [[-164, -56], [-147, -79], [-122, -100], [-92, -118], [-58, -128]], hw: 9, from: 1, to: 5, kind: 'jump' }],
+    hazards: [[-178, -140, 2.4], [60, -128, 2.2], [185, -20, 2.4], [-30, 58, 1.9], [92, 55, 2.0]],
+    isles: [[0, 14, 24], [-80, -50, 14], [110, -60, 16]], scatter: 22,
+    boxes: [[0, 0.5], [6, 0.5], [10, 0.5], [14, 0.5]],
+    volcano: { x: 0, z: 14, r: 24, reach: 60, cycle: 15, erupt: 6 },
+    jump: { br: 0, at: 0.5, bar: 0.6, gap: 1, geyser: { cycle: 5, on: 1.8 } },
+    winds: [{ a: 6, b: 8, side: 1 }]
+  },
+  // the great river: down a winding river on its current (fastest in mid-stream, the inside of each bend is shorter),
+  // over the falls into a whirlpool basin, and back up a calm canal
+  river: {
+    name: '大河の急流', aw: 300, az: 176, cam: 1.12, tk: { sloop: 1.008 },
+    path: [
+      [-250, -70, 16, 1], [-185, -115, 16], [-115, -88, 16], [-50, -128, 16], [20, -96, 16, 1], [90, -132, 16], [160, -100, 16], [215, -120, 18],
+      [262, -60, 22], [240, 20, 16, 1], [185, 100, 13], [110, 124, 12], [40, 72, 12], [-30, 124, 12, 1], [-110, 96, 12], [-180, 124, 13],
+      [-255, 80, 14], [-276, 6, 14]
+    ],
+    branches: [{ path: [[100, 134], [62, 150], [18, 150], [-18, 134]], hw: 8, from: 11, to: 13, kind: 'tide' }],   // the canal's lock: its gates open and shut on a clock
+    hazards: [[-150, -100, 2.4], [-82, -110, 2.2], [55, -116, 2.4], [125, -116, 2.2], [-220, 115, 2.2], [150, 112, 2.0]],
+    isles: [[0, 10, 40], [-150, 10, 30], [150, 10, 30]], scatter: 30,
+    boxes: [[1, 0.5], [4, 0.5], [9, 0.5], [12, 0.5], [16, 0.5]],
+    currents: [{ a: 0, b: 8, w: 0.55 }],
+    vortex: [244, -70, 20, 1], tide: { br: 0, at: [0.25, 0.75], cycle: 11, open: 5, shift: 4, lock: true }
+  },
+  // the wreck graveyard in the fog: only the water round the ship, and what the lighthouse's turning beam sweeps, can be
+  // seen; the hulks of sunk ships lie across the channel
+  fog: {
+    name: '霧の難破船墓場', aw: 236, az: 156, cam: 1.15, tk: { galleon: 1.012, marines: 0.992, ghost: 1.008 },
+    path: [
+      [-172, -10, 17, 1], [-158, -88, 16], [-86, -118, 16], [-14, -86, 15], [50, -122, 16, 1], [132, -112, 16], [184, -50, 15], [160, 22, 16],
+      [192, 84, 15, 1], [120, 118, 16], [48, 88, 15], [-22, 118, 16, 1], [-96, 102, 15], [-150, 124, 15], [-196, 62, 15]
+    ],
+    hazards: [],
+    isles: [[0, 30, 22], [100, 20, 18], [-100, 30, 18]], scatter: 18,
+    boxes: [[1, 0.5], [5, 0.5], [8, 0.5], [12, 0.5]],
+    hulks: [[-165, -50, 0.4], [-120, -108, -0.2], [-48, -100, 0.3], [90, -118, -0.1], [172, -82, 1.1], [172, -14, 1.8], [175, 52, 0.4], [156, 104, 2.7], [84, 104, 2.5], [12, 104, 3.4], [-60, 110, 2.9], [-176, 94, 1.2]],
+    wreck: { a: 9, b: 10 }, lighthouse: [0, 30], fogged: true
   }
 };
 
@@ -120,9 +180,13 @@ export function genCourse(c0, wide = 1) {
     const k = Math.floor(x / 4) + ',' + Math.floor(z / 4); if (!cell.has(k)) cell.set(k, []); cell.get(k).push(r);
   }
   const hazards = (c.hazards || []).map(([x, z, r]) => ({ x, z, r, rock: true }));
+  // sunk ships lying in the channel: each hull is three rocks to the collisions (and drawn as a wreck)
+  const hulks = (c.hulks || []).map(([x, z, yaw]) => ({ x, z, yaw }));
+  for (const h of hulks) for (const k of [-1, 0, 1]) hazards.push({ x: h.x + Math.cos(h.yaw) * k * 4.2, z: h.z + Math.sin(h.yaw) * k * 4.2, r: k ? 2.2 : 2.6, rock: true, hulk: true });
   // scenery islands: the listed ones, then (if asked) a scatter over the open water between the channels
   const fits = (x, z, r) => !inside(x, z, r + 4) && Math.abs(x) < c.aw - r && Math.abs(z) < c.az - r;
   const isles = (c.isles || []).filter(([x, z, r]) => fits(x, z, r)).map(([x, z, r]) => ({ x, z, r, rock: false }));
+  if (c.volcano) for (const is of isles) if (Math.hypot(is.x - c.volcano.x, is.z - c.volcano.z) < 1) is.bare = true;   // the volcano is drawn by the game, not as a green island
   const dropped = (c.isles || []).length - isles.length, want = isles.length + (c.scatter || 0);
   for (let t = 0; t < 4000 && isles.length < want; t++) {
     const r = 4 + rnd() * 11, x = (rnd() * 2 - 1) * c.aw, z = (rnd() * 2 - 1) * c.az;
@@ -143,23 +207,26 @@ export function genCourse(c0, wide = 1) {
   // ---- gimmicks
   // the routes a CPU may take instead of the main line
   out.alts = (c.branches || []).map((b, i) => ({ kind: b.kind || 'gap', from: b.from, to: b.to, pts: b.path.map(([x, z]) => ({ x, z })), hw: b.hw, i })).filter((a) => a.from != null);
+  // currents: the middle of the channel (a share w of its half width) flows along it between two points of the line
+  out.currents = (c.currents || []).map((w) => { const pts = []; for (let i = w.a; ; i = (i + 1) % n) { pts.push(P[i]); if (i === w.b) break; } return { pts, w: w.w }; });
+  out.hulks = hulks; out.cross = c.cross || null; out.lighthouse = c.lighthouse ? { x: c.lighthouse[0], z: c.lighthouse[1] } : null; out.fogged = !!c.fogged;
   if (c.vortex) out.vortex = { x: c.vortex[0], z: c.vortex[1], r: c.vortex[2], dir: c.vortex[3] || 1 };   // dir: the way the water turns (+1 / -1)
   // wind lanes: one side of the channel between two points of the main line, blowing along it
   out.winds = (c.winds || []).map((w) => { const pts = []; for (let i = w.a; ; i = (i + 1) % n) { pts.push(P[i]); if (i === w.b) break; } return { pts, side: w.side }; });
   // the fort's guns: shells fall on the water of the main channel within reach of its island
-  if (c.fort) {
-    const f = c.fort, tg = [];
-    for (let x = f.x - 70; x <= f.x + 70; x += 4) for (let z = f.z - 70; z <= f.z + 70; z += 4) {
+  if (c.fort || c.volcano) {
+    const f = c.fort || c.volcano, reach = f.reach || 44, tg = [];
+    for (let x = f.x - f.r - reach; x <= f.x + f.r + reach; x += 4) for (let z = f.z - f.r - reach; z <= f.z + f.r + reach; z += 4) {
       const d = Math.hypot(x - f.x, z - f.z), r = chanDist(main, x, z);
-      if (d > f.r + 8 && d < f.r + 44 && r.d < r.hw - 2) tg.push([x, z]);
+      if (d > f.r + 8 && d < f.r + reach && r.d < r.hw - 2) tg.push([x, z]);
     }
     for (let i = tg.length - 1; i > 0; i--) { const k = (rnd() * (i + 1)) | 0; [tg[i], tg[k]] = [tg[k], tg[i]]; }
-    out.fort = { x: f.x, z: f.z, r: f.r, targets: tg };
+    out.fort = { x: f.x, z: f.z, r: f.r, targets: tg, volcano: c.volcano ? { cycle: f.cycle, erupt: f.erupt } : null };
   }
   // the wave: a band across a branch that throws a fast ship over the reef bar further on (the bar keeps one narrow gap)
   if (c.jump) {
     const j = c.jump, pts = brs[j.br].pts, hw = pts[0][2], w = along(pts, j.at), b = along(pts, j.bar);
-    out.wave = { x: w.x, z: w.z, nx: w.nx, nz: w.nz, hw };
+    out.wave = { x: w.x, z: w.z, nx: w.nx, nz: w.nz, hw, geyser: j.geyser || null };   // geyser: it throws any ship, at any speed, but only while it blows
     for (let l = -hw - 1; l <= hw + 1; l += 2.5) { if (l * j.gap > hw - 6.5) continue; hazards.push({ x: b.x - b.nz * l, z: b.z + b.nx * l, r: 1.8, rock: true, jump: true }); }
     out.bar = { x: b.x, z: b.z, nx: b.nx, nz: b.nz, hw, gap: j.gap };
   }
@@ -176,7 +243,7 @@ export function genCourse(c0, wide = 1) {
   if (c.tide) {
     const pts = brs[c.tide.br].pts, hw = pts[0][2], bars = [];
     c.tide.at.forEach((t, row) => { const p = along(pts, t); for (let l = -hw - 1; l <= hw + 1; l += 2.4) bars.push({ x: p.x - p.nz * l, z: p.z + p.nx * l, r: 1.9, row }); });
-    out.tide = { br: c.tide.br, bars, rows: c.tide.at.length, cycle: c.tide.cycle || 0, open: c.tide.open || 0, shift: c.tide.shift || 0 };
+    out.tide = { br: c.tide.br, bars, rows: c.tide.at.length, cycle: c.tide.cycle || 0, open: c.tide.open || 0, shift: c.tide.shift || 0, lock: !!c.tide.lock };
   }
   // corner boards: on the outer wall before every sharp turn, chevrons pointing the way
   out.signs = [];
