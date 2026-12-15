@@ -48,10 +48,10 @@ export const COURSES = {
       [-190, -20, 14], [-160, -50, 15]
     ],
     branches: [
-      { path: [[186, 22], [166, 32], [148, 44], [130, 56]], hw: 6.5, from: 6, to: 10, kind: 'gap' },
+      { path: [[186, 22], [166, 32], [152, 48], [136, 70]], hw: 6.5, from: 6, to: 10, kind: 'gap' },
       { path: [[110, 42], [55, 50], [0, 52], [-55, 50], [-104, 50], [-122, 62]], hw: 8, from: 10, to: 20, kind: 'tide' }
     ],
-    hazards: [[160, 38, 1.9], [146, 50, 1.8], [70, -15, 2.2], [-45, -30, 2.2], [-15, -33, 2.0], [30, -108, 2.6], [-90, -88, 2.4], [-198, 55, 2.4], [140, -52, 2.4]],
+    hazards: [[156.4, 37.7, 1.8], [141.2, 56.9, 1.7], [70, -15, 2.2], [-45, -30, 2.2], [-15, -33, 2.0], [30, -108, 2.6], [-90, -88, 2.4], [-198, 55, 2.4], [140, -52, 2.4]],
     isles: [[0, 8, 14], [100, -40, 10], [-100, -48, 10], [150, 30, 4]], scatter: 26,
     boxes: [[1, 0.5], [8, 0.5], [13, 0.5], [18, 0.5], [24, 0.5]], bboxes: [[1, 0.5]],
     vortex: [-180, 82, 18, -1], winds: [{ a: 0, b: 3, side: 1 }, { a: 23, b: 25, side: -1 }],
@@ -96,6 +96,9 @@ export function genCourse(c0, wide = 1) {
   const wps = P.map(([x, z]) => ({ x, z }));
   const gates = [];
   P.forEach(([x, z, hw, g], i) => { if (!g) return; const a = P[(i + n - 1) % n], b = P[(i + 1) % n]; let nx = b[0] - a[0], nz = b[1] - a[1]; const l = Math.hypot(nx, nz); nx /= l; nz /= l; gates.push({ x, z, nx, nz, hw, w: i }); });
+  // how far the water reaches along each gate's line on either side (a branch may join right at a gate): a ship that
+  // sails through anywhere on that water has passed the gate, not only between the posts
+  for (const g of gates) for (const sd of [-1, 1]) { let l = g.hw; while (l < 45 && inside(g.x - g.nz * l * sd, g.z + g.nx * l * sd, 0.5)) l += 0.5; g[sd > 0 ? 'spanR' : 'spanL'] = l; }
   let seed = 1;
   const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
   // walls: the channels are painted onto a grid, then reef rocks are scattered along the band just outside them.
