@@ -4,11 +4,11 @@
 // with the same seeds, so a ship breaks the same way everywhere. Each device sails its own ship(s); the room's
 // creator (the host) also runs the CPUs, the clock, the map seed, the floating buffs and the sea's threats.
 import * as THREE from 'three';
-import { Grid, hash3, rng, meshGrid } from './voxel.js?v=202612161800';
-import { TYPES, TYPE_KEYS, buildShip, SHIP_HEX, WORLD_HEX, CREWS, GLOW_IDS, buildIsland, buildRock, buildTentacle, buildBarrel, buildCrate, VI } from './designs.js?v=202612161800';
-import { sfx, unlockAudio, startMusic, setMusic, musicIsOn, setMood, musicState, setTrack } from './audio.js?v=202612161800';
-import { Net, getRoom, PeerNet, RelayNet, peerSupported, RECONNECT_T } from './net.js?v=202612161800';
-import { COURSES, COURSE_KEYS, genCourse, RACE_LAPS } from './race.js?v=202612161800';
+import { Grid, hash3, rng, meshGrid } from './voxel.js?v=202612162200';
+import { TYPES, TYPE_KEYS, buildShip, SHIP_HEX, WORLD_HEX, CREWS, GLOW_IDS, buildIsland, buildRock, buildTentacle, buildBarrel, buildCrate, VI } from './designs.js?v=202612162200';
+import { sfx, unlockAudio, startMusic, setMusic, musicIsOn, setMood, musicState, setTrack } from './audio.js?v=202612162200';
+import { Net, getRoom, PeerNet, RelayNet, peerSupported, RECONNECT_T } from './net.js?v=202612162200';
+import { COURSES, COURSE_KEYS, genCourse, RACE_LAPS } from './race.js?v=202612162200';
 window.__started = true;
 
 // ------------------------------------------------------------------ tuning
@@ -425,6 +425,7 @@ const ITEM_BANDS = [   // 【順位帯の上限（割合）】と【出る重み
 const CHARM_T = 12, HOMING = { speed: 46, hit: 1.0, slow: 1.2 }, THUNDER = { reel: 0.8, slow: 2.6 };   // 【お守りの秒数】【追尾砲弾の速さ・よろめき・減速秒】【雷のよろめき・減速秒】
 // catching up: a ship far behind the leader rides a following current (everyone, players and CPUs alike).
 // The help grows with the distance along the course, not with the place, so a close pack gets none.
+const TRAFFIC = { look: 7, side: 2.2, slack: 0.6, on: true, push: true, slot: true, line: true };   // 【追い越しを考える前方距離（＋速さ×0.5）】【横の余裕】【前の船がこれ以上速くなければ避ける】
 const CATCH = { from: 35, span: 230, max: 0.12 };   // 【追い潮が始まる差（距離）】【最大になるまでの差】【最大の速さ（割合）】
 function catchUp(s) {
   const rk = raceRank(); let lead = null;
@@ -1738,7 +1739,10 @@ function aiRace(s, dt) {
   const L = CPU_LV[cpuLevel], R = RS(s), rc = rcOf(s.id), W = course.wps, n = W.length, NG = course.gates.length, PTH = course.path;
   const o = { thr: [0.86, 0.94, 1][cpuLevel], turn: 0, target: null, fire: false };
   const head = (x, z) => Math.atan2(-(z - s.z), x - s.x);
-  if (rc.ln == null) rc.ln = rnd(-0.45, 0.45);   // its own lane, as a share of the channel's half width
+  if (rc.ln == null) {   // its own lane, as a share of the channel's half width: at the start, the one its grid slot is in (no cutting across the field)
+    const g0 = course.gates[0], lat = -(s.x - g0.x) * g0.nz + (s.z - g0.z) * g0.nx;
+    rc.ln = TRAFFIC.slot && rc.c === 0 && Math.abs(lat) < g0.hw * 1.2 ? clamp(lat / g0.hw, -0.7, 0.7) : rnd(-0.45, 0.45);
+  }
   const ng = rc.f == null ? course.gates[rc.c % NG] : null;   // the gate still to sail through: the line never runs past it
   if (!s.alt) for (let k = 0; k < 3; k++) {   // next point on the line: reached, or already behind the ship
     if (ng && rc.w % n === ng.w) break;
@@ -1790,7 +1794,28 @@ function aiRace(s, dt) {
   } else {
     let lnK = rc.ln;
     if (L.smart) for (const w of course.winds || []) if (laneSpan(w, s.x, s.z) || laneSpan(w, b.x, b.z)) { lnK = (raceStorm ? -0.55 : 0.6) * w.side; break; }   // ride the tailwind, keep out of a headwind
-    const pa = W[(ia + n - 1) % n], sx = b.x - pa.x, sz = b.z - pa.z, l = Math.hypot(sx, sz) || 1, ln = lnK * PTH[ia][2] * (gp ? 0.5 : 1); tx += -sz / l * ln; tz += sx / l * ln;
+    const pa = W[(ia + n - 1) % n], sx = b.x - pa.x, sz = b.z - pa.z, l = Math.hypot(sx, sz) || 1;
+    if (L.smart && lnK === rc.ln && !gp && d < 55 && TRAFFIC.line) {   // a bend ahead: cut in on its inside (the racing line), and back to its own lane after
+      const ix = a.x - pa.x, iz = a.z - pa.z, ox = b.x - a.x, oz = b.z - a.z, ang = Math.atan2(ix * oz - iz * ox, ix * ox + iz * oz), q = clamp((Math.abs(ang) - 0.2) / 0.6, 0, 1) * (cpuLevel > 1 ? 1 : 0.7);
+      lnK = lnK * (1 - q) + Math.sign(ang) * 0.6 * q;
+    }
+    const ln = lnK * PTH[ia][2] * (gp ? 0.5 : 1); tx += -sz / l * ln; tz += sx / l * ln;
+  }
+  if (back == null && holdT <= 0 && TRAFFIC.on) {   // traffic: a slower ship in the way ahead is passed on its open side, not rammed from behind
+    const dx = tx - s.x, dz = tz - s.z, l = Math.hypot(dx, dz) || 1, ux = dx / l, uz = dz / l;
+    let best = null, bf = 1e9, push = 0;
+    for (const x of ships) {
+      if (x === s || !x.alive) continue;
+      const rx = x.x - s.x, rz = x.z - s.z, f = rx * ux + rz * uz, sd = -rx * uz + rz * ux, room = s.rad + x.rad + TRAFFIC.side;
+      if (TRAFFIC.push && L.smart && Math.abs(f) < (s.half + x.half) * 0.9 && Math.abs(sd) < room) push -= Math.sign(sd || 1) * (room - Math.abs(sd));   // alongside and too close: ease apart, no rubbing hulls
+      if (f > 0 && f < s.half + x.half + TRAFFIC.look + s.v * 0.5 && Math.abs(sd) < room && x.v < s.v + TRAFFIC.slack && f < bf) { bf = f; best = { sd, room }; }
+    }
+    if (best) {
+      const dir = best.sd >= 0 ? -1 : 1, lnNow = rc.ln, side = Math.abs(lnNow) > 0.5 && Math.sign(lnNow) === dir ? -dir : dir;   // (near the bank already: pass on the other side)
+      const lat = (best.sd + side * best.room) * (L.smart ? 1 : 0.7), ahead = Math.min(l, bf + 8);   // aim beside it, a little past it
+      tx = s.x + ux * ahead - uz * lat; tz = s.z + uz * ahead + ux * lat;
+    }
+    else if (push) { const lat = clamp(push, -4, 4) * 1.5; tx = s.x + ux * 14 - uz * lat; tz = s.z + uz * 14 + ux * lat; }
   }
   let want = back != null ? back : head(tx, tz);
   if (back == null && s.ritems.length < RITEM_MAX) for (const bx of rboxes) { if (bx.back > 0) continue; const di = Math.hypot(bx.x - s.x, bx.z - s.z); if (di < 22 && Math.abs(wrap(head(bx.x, bx.z) - want)) < 0.4) { want = head(bx.x, bx.z); break; } }
@@ -1841,7 +1866,7 @@ function aiRace(s, dt) {
     if (ri === 'gust' || ri === 'gust3' || ri === 'gale') { if ((steerOk && clear && straight && !s.boosting) || held > 9) o.special = true; }
     else if (ri === 'mine') { let chaser = false; for (const x of ships) if (x !== s && x.alive) { const dx = x.x - s.x, dz = x.z - s.z, dd = Math.hypot(dx, dz); if (dd < 18 && Math.abs(wrap(Math.atan2(-dz, dx) - s.h)) > 2.4) chaser = true; } if (chaser || held > 7) o.special = true; }
     else if (ri === 'kraken') { if (held > 1.5) o.special = true; }
-    else if (ri === 'charm') { if (held > 0.6 && !(s.charm > 0)) o.special = true; }
+    else if (ri === 'charm') { if (!(s.charm > 0) && held > 0.6 && (!L.smart || held > 10 || s.ritems.length >= RITEM_MAX || homings.some((h) => h.tid === s.id) || ships.some((x) => foeOk(s, x) && Math.hypot(x.x - s.x, x.z - s.z) < 24 && Math.abs(wrap(head(x.x, x.z) - s.h)) > 2.2))) o.special = true; }   // a clever captain keeps the charm for when something comes for it
     else if (ri === 'homing') { if (held > 0.8) o.special = true; }
     else if (ri === 'thunder') { if (held > 1.2) o.special = true; }
     else if (ri === 'hook') { const my = raceProg(s.id); if (ships.some((x) => foeOk(s, x) && Math.hypot(x.x - s.x, x.z - s.z) < 44 && Math.abs(wrap(head(x.x, x.z) - s.h)) < 0.8 && raceProg(x.id) > my) || held > 10) o.special = true; }
@@ -2127,6 +2152,7 @@ function update(dt) {
   }
   if (raceOn()) updateRace(dt);
   shadeT -= dt; if (shadeT <= 0) { shadeT = 0.4; shadeIsles(false); }
+  sea.position.set(Math.round(camT.x / 10) * 10, 0, Math.round(camT.z / 10) * 10);   // the sea goes along with the camera: a big course has water to its far edges (the waves are drawn in world space)
   updateBattles(dt); if (lastBoard) { lastBoard.t -= dt; if (lastBoard.t <= 0) lastBoard = null; }
   updateSeaShips(); updateBalls(dt); updateFallers(dt); updatePlanks(dt); updateItems(dt); updateParticles(dt);
 }
@@ -2947,4 +2973,4 @@ function frame() {
   renderer.setRenderTarget(null); renderer.render(postScene, postCam);
 }
 let AUTO = false, PAUSED = false, BOARD_AI = true;   // test hook: let the CPU sail the player's ship
-window.game = { mode: (m) => { gameMode = m; renderModes(); }, get course() { return course; }, get cam() { return camera; }, rc: (id) => rcOf(id), courseKey: (k) => { courseKey = k; }, race: () => (raceOn() ? raceRank().map((id) => [id, Object.assign({}, meta[id].rc)]) : null), noBoost: (v) => { NO_BOOST = v; }, stats: () => SIM, ram: (o) => { if (o.r != null) RAM_R = o.r; if (o.k != null) RAM_K = o.k; if (o.y != null) RAM_Y = o.y; }, latComp: (v) => { LAT_COMP = v; }, ballFF: (v) => { BALL_FF = v; }, get balls() { return [...P.balls.items, ...P.gballs.items]; }, linkDelay, team: (n) => { teamSize = n; }, teamScores, get teamWin() { return teamWin; }, hold: (v) => { START_HOLD = v; }, give: (t, s = me) => { if (AMMO[t] || BUFFS[t]) applyItem(s, t); }, music: musicState, setBoardAI: (v) => { BOARD_AI = v; }, setHitHook: (f) => { HIT_HOOK = f; }, get world() { return world; }, tune: (o) => { if (o.w != null) HULL_W = o.w; if (o.k != null) FLOOD_K = o.k; if (o.d != null) FLOOD_DMG = o.d; if (o.bf != null) BOARD_FLOOD = o.bf; if (o.cd != null) CALM_DELAY = o.cd; if (o.sr != null) SAFE_R = o.sr; }, bounty: () => { const b = bountyNow(); return b.length ? b : null; }, pause: (v) => { PAUSED = v; }, get battles() { return [...battles.values()].map((b) => ({ t: b.t, done: b.done, line: b.line, sol: Object.values(SOL).reduce((a, v) => a + v.body.items.length, 0) })); }, startCustom: (types, tms) => { mode = 'solo'; isHost = true; net = null; roster = types.map((t, i) => ({ i: i ? 'cpu' + i : 'you', nm: i ? 'CPU' + i : 'あなた', tp: t, c: tms ? (tms[i] ? 0 : 1) : i, o: i ? '' : 'local', tm: tms ? tms[i] : undefined })); startMatch((Math.random() * 1e9) | 0); me = byId('you'); for (const s of ships) { s.own = true; s.cpu = s !== me; } }, setAuto: (v) => { AUTO = v; }, pump: (n) => { for (let i = 0; i < n; i++) { if (net) consume(); update(STEP); if (net && i % 4 === 0) publish(); } }, hostStart: () => hostStart(), enterRoom, get net() { return net; }, get ships() { return ships; }, get me() { return me; }, step: (n) => { for (let i = 0; i < n; i++) update(STEP); }, fire, touch, keys, get state() { return { phase, mode, matchT, ev, items: items.length, n: ships.length, aw: world.aw }; }, startSolo, setEvent: (t) => { ev = { i: ++evSeq, t, x: 0, z: 0, s: matchT, d: t === 'navy' ? 45 : 20, w: 0.5, k: [] }; nextEvT = matchT + 999; if (t === 'navy') spawnNavy(); }, scores, renderer };
+window.game = { traffic: TRAFFIC, mode: (m) => { gameMode = m; renderModes(); }, get course() { return course; }, get cam() { return camera; }, rc: (id) => rcOf(id), courseKey: (k) => { courseKey = k; }, race: () => (raceOn() ? raceRank().map((id) => [id, Object.assign({}, meta[id].rc)]) : null), noBoost: (v) => { NO_BOOST = v; }, stats: () => SIM, ram: (o) => { if (o.r != null) RAM_R = o.r; if (o.k != null) RAM_K = o.k; if (o.y != null) RAM_Y = o.y; }, latComp: (v) => { LAT_COMP = v; }, ballFF: (v) => { BALL_FF = v; }, get balls() { return [...P.balls.items, ...P.gballs.items]; }, linkDelay, team: (n) => { teamSize = n; }, teamScores, get teamWin() { return teamWin; }, hold: (v) => { START_HOLD = v; }, give: (t, s = me) => { if (AMMO[t] || BUFFS[t]) applyItem(s, t); }, music: musicState, setBoardAI: (v) => { BOARD_AI = v; }, setHitHook: (f) => { HIT_HOOK = f; }, get world() { return world; }, tune: (o) => { if (o.w != null) HULL_W = o.w; if (o.k != null) FLOOD_K = o.k; if (o.d != null) FLOOD_DMG = o.d; if (o.bf != null) BOARD_FLOOD = o.bf; if (o.cd != null) CALM_DELAY = o.cd; if (o.sr != null) SAFE_R = o.sr; }, bounty: () => { const b = bountyNow(); return b.length ? b : null; }, pause: (v) => { PAUSED = v; }, get battles() { return [...battles.values()].map((b) => ({ t: b.t, done: b.done, line: b.line, sol: Object.values(SOL).reduce((a, v) => a + v.body.items.length, 0) })); }, startCustom: (types, tms) => { mode = 'solo'; isHost = true; net = null; roster = types.map((t, i) => ({ i: i ? 'cpu' + i : 'you', nm: i ? 'CPU' + i : 'あなた', tp: t, c: tms ? (tms[i] ? 0 : 1) : i, o: i ? '' : 'local', tm: tms ? tms[i] : undefined })); startMatch((Math.random() * 1e9) | 0); me = byId('you'); for (const s of ships) { s.own = true; s.cpu = s !== me; } }, setAuto: (v) => { AUTO = v; }, pump: (n) => { for (let i = 0; i < n; i++) { if (net) consume(); update(STEP); if (net && i % 4 === 0) publish(); } }, hostStart: () => hostStart(), enterRoom, get net() { return net; }, get ships() { return ships; }, get me() { return me; }, step: (n) => { for (let i = 0; i < n; i++) update(STEP); }, fire, touch, keys, get state() { return { phase, mode, matchT, ev, items: items.length, n: ships.length, aw: world.aw }; }, startSolo, setEvent: (t) => { ev = { i: ++evSeq, t, x: 0, z: 0, s: matchT, d: t === 'navy' ? 45 : 20, w: 0.5, k: [] }; nextEvT = matchT + 999; if (t === 'navy') spawnNavy(); }, scores, renderer };
