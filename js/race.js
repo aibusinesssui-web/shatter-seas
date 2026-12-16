@@ -61,15 +61,18 @@ export const COURSES = {
   // crossing itself between them. The short loop takes only about 11 s, so the ships that come back out of it
   // cut across the ones just behind going in: the crossing is busy every lap.
   eight: {
-    name: '8の字の環礁', aw: 178, az: 112, cam: 1.15, laps: 3, tk: { ghost: 1.02, sloop: 1.02, galleon: 0.99 },
+    name: '8の字の環礁', aw: 178, az: 112, cam: 1.15, laps: 3, tk: { ghost: 1.02, sloop: 1.02, galleon: 0.99, navy: 1.015 },
     path: [
       [-60, 86, 15, 1], [-16, 72, 14], [26, 50, 13], [54, 15, 14], [80, 0, 22],
       [100, -19, 14], [120, -33, 13], [142, -30, 13], [156, -7, 13, 1], [149, 19, 13], [126, 33, 13], [101, 20, 14],
-      [80, 0, 22], [54, -15, 14], [16, -46, 13, 1], [-22, -82, 14], [-62, -62, 13], [-98, -84, 14], [-142, -68, 14],
+      [80, 0, 22], [54, -15, 14], [16, -46, 13, 1], [-22, -82, 14], [-62, -50, 13], [-98, -84, 14], [-142, -68, 14],
       [-162, -20, 14, 1], [-148, 34, 14], [-110, 78, 14]
     ],
-    hazards: [[80, 0, 2.4], [104, 0, 3.5], [56, 0, 3.5], [-62, -62, 1.8], [-100, 84, 1.8]],   // a rock in the crossing, reef wedges between the arms
-    isles: [[127, 0, 10], [-78, 2, 32], [24, 0, 11]], scatter: 14,
+    hazards: [[80, 0, 2.4], [104, 0, 3.5], [56, 0, 3.5], [-62, -50, 1.8], [-100, 84, 1.8]],   // a rock in the crossing, reef wedges between the arms
+    isles: [[-78, 6, 30], [24, 0, 11]], scatter: 14,
+    vortex: [127, 0, 44, -1],   // the short loop runs round a whirlpool: its flow carries you round, but sail too near the eye and it pulls you in
+    branches: [{ path: [[-40, -92], [-62, -94], [-82, -91]], hw: 8, from: 15, to: 17, kind: 'tide' }],   // a sandbar across the north bend: open only at low tide
+    tide: { br: 0, at: [0.5], cycle: 10, open: 4.5, shift: 0 },
     boxes: [[1, 0.5], [6, 0.5], [14, 0.55], [18, 0.5], [20, 0.5]],
     winds: [{ a: 0, b: 2, side: 1 }, { a: 13, b: 15, side: -1 }],
     wreck: { a: 19, b: 20 }, cross: [80, 0]
@@ -117,7 +120,7 @@ export const COURSES = {
     hazards: [],
     isles: [[0, 30, 22], [100, 20, 18], [-100, 30, 18]], scatter: 18,
     boxes: [[1, 0.5], [5, 0.5], [8, 0.5], [12, 0.5]],
-    hulks: [[-165, -50, 0.4], [-120, -108, -0.2], [-48, -100, 0.3], [90, -118, -0.1], [172, -82, 1.1], [172, -14, 1.8], [175, 52, 0.4], [156, 104, 2.7], [84, 104, 2.5], [12, 104, 3.4], [-60, 110, 2.9], [-176, 94, 1.2]],
+    hulks: [[-120, -108, -0.2], [-48, -100, 0.3], [90, -118, -0.1], [172, -82, 1.1], [172, -14, 1.8], [175, 52, 0.4], [156, 104, 2.7], [84, 104, 2.5], [12, 104, 3.4], [-60, 110, 2.9], [-176, 94, 1.2]],
     wreck: { a: 9, b: 10 }, lighthouse: [0, 30], fogged: true
   }
 };

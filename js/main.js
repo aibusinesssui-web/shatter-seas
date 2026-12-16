@@ -4,11 +4,11 @@
 // with the same seeds, so a ship breaks the same way everywhere. Each device sails its own ship(s); the room's
 // creator (the host) also runs the CPUs, the clock, the map seed, the floating buffs and the sea's threats.
 import * as THREE from 'three';
-import { Grid, hash3, rng, meshGrid } from './voxel.js?v=202612170300';
-import { TYPES, TYPE_KEYS, buildShip, SHIP_HEX, WORLD_HEX, CREWS, GLOW_IDS, buildIsland, buildRock, buildTentacle, buildBarrel, buildCrate, VI } from './designs.js?v=202612170300';
-import { sfx, unlockAudio, startMusic, setMusic, musicIsOn, setMood, musicState, setTrack } from './audio.js?v=202612170300';
-import { Net, getRoom, PeerNet, RelayNet, peerSupported, RECONNECT_T } from './net.js?v=202612170300';
-import { COURSES, COURSE_KEYS, genCourse, RACE_LAPS } from './race.js?v=202612170300';
+import { Grid, hash3, rng, meshGrid } from './voxel.js?v=202612170500';
+import { TYPES, TYPE_KEYS, buildShip, SHIP_HEX, WORLD_HEX, CREWS, GLOW_IDS, buildIsland, buildRock, buildTentacle, buildBarrel, buildCrate, VI } from './designs.js?v=202612170500';
+import { sfx, unlockAudio, startMusic, setMusic, musicIsOn, setMood, musicState, setTrack } from './audio.js?v=202612170500';
+import { Net, getRoom, PeerNet, RelayNet, peerSupported, RECONNECT_T } from './net.js?v=202612170500';
+import { COURSES, COURSE_KEYS, genCourse, RACE_LAPS } from './race.js?v=202612170500';
 window.__started = true;
 
 // ------------------------------------------------------------------ tuning
@@ -390,6 +390,8 @@ const hearPan = (p) => clamp(panV.set(p.x, p.y || 0, p.z).project(camera).x, -1,
 // battle stats; guns only fire with shot picked up from the course crates.
 // a race: hulls that have just rammed, or one that reels, slide past each other instead of locking together
 const RAM_PASS = 1.2;   // 【体当たり後にすり抜ける秒数】
+const START_GRACE = 6;   // 【レース開始から体当たりが起きない秒数】
+const START_LANE = 8;    // 【レース開始からCPUが自分の列を守る秒数】
 let RAM_DV = 4;          // 【レースで体当たりになる、相手との速さの差】
 const RAM_SEE = 18;      // 【体当たりの目印を出す前方の距離】
 const RBOX_BACK = 1.2;  // 【アイテム箱が復活するまでの秒数】
@@ -772,6 +774,34 @@ function updateRaceShip(s, dt) {   // per own ship, after it moved: the course, 
   for (const o of ships) { if (o === s || !o.alive) continue; const dx = o.x - s.x, dz = o.z - s.z, d = Math.hypot(dx, dz); if (d < 4 || d > 19) continue; if (Math.abs(wrap(Math.atan2(-dz, dx) - s.h)) < 0.22 && Math.abs(wrap(o.h - s.h)) < 0.7) { behind = true; break; } }
   s.ss = behind ? Math.min(2, (s.ss || 0) + dt * (RS(s).slip || 1)) : Math.max(0, (s.ss || 0) - dt * 2);
   if (s.ss > 0.8 && Math.random() < dt * 25) { const f = s.fwd(), p = new THREE.Vector3(s.x + rnd(-1.5, 1.5) + f.x * s.half, rnd(0.5, 2.5), s.z + rnd(-1.5, 1.5) + f.z * s.half); P.sparks.add({ p, v: f.clone().multiplyScalar(-rnd(8, 14)), t: 0, life: 0.3, color: C('#e8fbff') }); }
+}
+// the course line ahead of a ship: from the nearest leg between the last gate and the next (so a channel that crosses
+// itself is never mistaken for the other pass), walk on along the line; returns points at the given distances
+function routeWalk(s, rc, dists) {
+  const W = course.wps, n = W.length, NG = course.gates.length, ng = course.gates[rc.c % NG], pg = course.gates[(rc.c + NG - 1) % NG];
+  const i0 = pg.w, span = ((ng.w - pg.w + n) % n) || n;
+  let bi = 0, bt = 0, bd = 1e9;
+  for (let j = 0; j < span; j++) { const a = W[(i0 + j) % n], b = W[(i0 + j + 1) % n], dx = b.x - a.x, dz = b.z - a.z, t = clamp(((s.x - a.x) * dx + (s.z - a.z) * dz) / (dx * dx + dz * dz || 1), 0, 1), d = Math.hypot(s.x - a.x - dx * t, s.z - a.z - dz * t); if (d < bd) { bd = d; bi = j; bt = t; } }
+  const out = []; let i = (i0 + bi) % n, a = W[i], b = W[(i + 1) % n], x = a.x + (b.x - a.x) * bt, z = a.z + (b.z - a.z) * bt, gone = 0;
+  for (const want of dists) {
+    for (let k = 0; k < n; k++) {
+      const L = Math.hypot(b.x - x, b.z - z);
+      if (gone + L >= want) { const f = (want - gone) / (L || 1); out.push({ x: x + (b.x - x) * f, z: z + (b.z - z) * f, ux: (b.x - x) / (L || 1), uz: (b.z - z) / (L || 1) }); x += (b.x - x) * f; z += (b.z - z) * f; gone = want; break; }
+      gone += L; x = b.x; z = b.z; i = (i + 1) % n; b = W[(i + 1) % n];
+    }
+  }
+  return out;
+}
+// route chevrons: a trail of arrows on the water along the line ahead, near a crossing of the course
+const GUIDE = { n: 7, step: 9, from: 8, near: 60 };   // 【矢印の数】【間隔】【船からの距離】【交差点から何m以内で出すか】
+const guideMat = new THREE.MeshBasicMaterial({ color: '#ffe066', transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide });
+const guideGeo = (() => { const sh = new THREE.Shape(); sh.moveTo(0, 1.4); sh.lineTo(1.8, -0.6); sh.lineTo(1.1, -1.2); sh.lineTo(0, 0); sh.lineTo(-1.1, -1.2); sh.lineTo(-1.8, -0.6); sh.closePath(); const g = new THREE.ShapeGeometry(sh); g.rotateX(-Math.PI / 2); return g; })();
+const guideM = Array.from({ length: GUIDE.n }, () => { const m = new THREE.Mesh(guideGeo, guideMat.clone()); m.visible = false; m.renderOrder = 4; m.scale.setScalar(1.6); scene.add(m); return m; });
+function updateGuide(s, rc) {
+  const c = course && course.cross, near = s && c && Math.hypot(s.x - c[0], s.z - c[1]) < GUIDE.near;
+  if (!near) { for (const m of guideM) m.visible = false; return; }
+  const pts = routeWalk(s, rc, guideM.map((_, i) => GUIDE.from + i * GUIDE.step));
+  guideM.forEach((m, i) => { const p = pts[i]; m.visible = !!p; if (!p) return; m.position.set(p.x, 0.3, p.z); m.rotation.y = Math.atan2(-p.ux, -p.uz); m.material.opacity = 0.35 + 0.5 * Math.max(0, Math.sin(time * 6 - i * 0.9)); });
 }
 function updateRace(dt) {
   updateBoxes(dt); updateCourseFx(dt); updateKraken(dt); updateHomings(dt);
@@ -1885,7 +1915,7 @@ function aiRace(s, dt) {
   const head = (x, z) => Math.atan2(-(z - s.z), x - s.x);
   if (rc.ln == null) {   // its own lane, as a share of the channel's half width: at the start, the one its grid slot is in (no cutting across the field)
     const g0 = course.gates[0], lat = -(s.x - g0.x) * g0.nz + (s.z - g0.z) * g0.nx;
-    rc.ln = TRAFFIC.slot && rc.c === 0 && Math.abs(lat) < g0.hw * 1.2 ? clamp(lat / g0.hw, -0.7, 0.7) : rnd(-0.45, 0.45);
+    rc.ln = TRAFFIC.slot && rc.c === 0 && Math.abs(lat) < g0.hw * 1.2 ? clamp(lat / g0.hw, -0.8, 0.8) : rnd(-0.45, 0.45);
   }
   const ng = rc.f == null ? course.gates[rc.c % NG] : null;   // the gate still to sail through: the line never runs past it
   if (!s.alt) for (let k = 0; k < 3; k++) {   // next point on the line: reached, or already behind the ship
@@ -1938,14 +1968,16 @@ function aiRace(s, dt) {
     if (A.kind === 'jump' && B && !(s.air > 0)) { const ab = (s.x - B.x) * B.nx + (s.z - B.z) * B.nz; if (ab < 3 && ab > -40 && (s.gapRun || (ab > -20 && (Wg ? !(geyserOn(matchT + eta) && geyserOn(matchT + eta + 0.25)) : s.v < RS(s).top * JUMP.need)))) { s.gapRun = true; const lg = B.gap * (B.hw - 2.6); tx = B.x - B.nz * lg + B.nx * 8; tz = B.z + B.nx * lg + B.nz * 8; } else if (ab >= 3) s.gapRun = false; }
   } else {
     let lnK = rc.ln;
-    if (L.smart) for (const w of course.winds || []) if (laneSpan(w, s.x, s.z) || laneSpan(w, b.x, b.z)) { lnK = (raceStorm ? -0.55 : 0.6) * w.side; break; }
-    if (L.smart) for (const w of course.currents || []) if (curAt(w, s.x, s.z) || curAt(w, b.x, b.z)) { lnK = rc.ln * 0.35; break; }   // mid-stream, where the current runs fastest   // ride the tailwind, keep out of a headwind
+    const early = matchT < START_LANE;   // just after the start: everyone keeps the lane of its grid slot (no cutting across the field)
+    if (L.smart && !early) for (const w of course.winds || []) if (laneSpan(w, s.x, s.z) || laneSpan(w, b.x, b.z)) { lnK = (raceStorm ? -0.55 : 0.6) * w.side; break; }
+    if (L.smart && !early) for (const w of course.currents || []) if (curAt(w, s.x, s.z) || curAt(w, b.x, b.z)) { lnK = rc.ln * 0.35; break; }   // mid-stream, where the current runs fastest   // ride the tailwind, keep out of a headwind
     const pa = W[(ia + n - 1) % n], sx = b.x - pa.x, sz = b.z - pa.z, l = Math.hypot(sx, sz) || 1;
-    if (L.smart && lnK === rc.ln && !gp && d < 55 && TRAFFIC.line) {   // a bend ahead: cut in on its inside (the racing line), and back to its own lane after
+    if (L.smart && lnK === rc.ln && !gp && !early && d < 55 && TRAFFIC.line) {   // a bend ahead: cut in on its inside (the racing line), and back to its own lane after
       const ix = a.x - pa.x, iz = a.z - pa.z, ox = b.x - a.x, oz = b.z - a.z, ang = Math.atan2(ix * oz - iz * ox, ix * ox + iz * oz), q = clamp((Math.abs(ang) - 0.2) / 0.6, 0, 1) * (cpuLevel > 1 ? 1 : 0.7);
       lnK = lnK * (1 - q) + Math.sign(ang) * 0.6 * q;
     }
-    const ln = lnK * PTH[ia][2] * (gp ? 0.5 : 1); tx += -sz / l * ln; tz += sx / l * ln;
+    const ln = lnK * PTH[ia][2] * (gp && !early ? 0.5 : 1); tx += -sz / l * ln; tz += sx / l * ln;
+    if (early && ia <= 1) { const ux = sx / l, uz = sz / l, al = (s.x - a.x) * ux + (s.z - a.z) * uz + 30; tx = a.x + ux * al - uz * ln; tz = a.z + uz * al + ux * ln; }   // off the grid: sail straight on down its own lane
   }
   if (back == null && holdT <= 0 && TRAFFIC.on) {   // traffic: a slower ship in the way ahead is passed on its open side, not rammed from behind
     const dx = tx - s.x, dz = tz - s.z, l = Math.hypot(dx, dz) || 1, ux = dx / l, uz = dz / l;
@@ -2001,7 +2033,7 @@ function aiRace(s, dt) {
   const straight = d > 26 && !gp;
   if (go && s.bst >= BOOST.min && !s.boosting && !s.gale) {
     if (s.ramT == null || (s.ramT -= dt) <= 0) { s.ramT = rnd(5, 9); s.ramPlan = Math.random() < (L.hunt ? 0.5 : L.smart ? 0.25 : 0); }
-    const ramIt = s.ramPlan && foe && fd < 12 && Math.abs(wrap(head(foe.x, foe.z) - s.h)) < 0.2;
+    const ramIt = s.ramPlan && foe && fd < 12 && !(raceOn() && matchT < START_GRACE) && Math.abs(wrap(head(foe.x, foe.z) - s.h)) < 0.2;
     const jumpRun = s.alt && s.alt.a.kind === 'jump' && course.wave && !course.wave.geyser && !s.gapRun && Math.hypot(course.wave.x - s.x, course.wave.z - s.z) < 45;   // full sail into the wave
     if (steerOk && clear && (ramIt || jumpRun || (straight && s.bst > [0.98, 0.9, 0.7][cpuLevel] && Math.random() < dt * (L.smart ? 2 : 0.6)))) o.boost = true;
   }
@@ -2096,7 +2128,7 @@ function collide(s) {
     const dx = p[0] - q[0], dz = p[1] - q[1], d = Math.hypot(dx, dz) || 1e-3, min = s.rad + o.rad;
     if (d < min) { const k = (o.own ? 0.5 : 1) * (rs ? clamp(2 * RS(o).mass / (RS(s).mass + RS(o).mass), 0.4, 1.6) : 1); s.x += dx / d * (min - d) * k; s.z += dz / d * (min - d) * k; s.v *= rs ? 0.997 : 0.99; }   // in a race the heavier hull shoves the lighter one aside
   }
-  if (s.boosting) { const b = s.circles()[0]; for (const o of ships) { if (!foeOk(s, o) || o.board || s.ramCd[o.id] > time) continue; if (rs && s.v - o.v * Math.cos(o.h - s.h) < RAM_DV) continue;   /* a race: only a real charge counts, not a nudge in the pack */ if (o.circles().some((q) => Math.hypot(b[0] - q[0], b[1] - q[1]) < s.rad + o.rad + 0.4)) { ram(s, o, b); break; } } }
+  if (s.boosting) { const b = s.circles()[0]; for (const o of ships) { if (!foeOk(s, o) || o.board || s.ramCd[o.id] > time) continue; if (rs && (matchT < START_GRACE || s.v - o.v * Math.cos(o.h - s.h) < RAM_DV)) continue;   /* a race: only a real charge counts, not a nudge in the pack */ if (o.circles().some((q) => Math.hypot(b[0] - q[0], b[1] - q[1]) < s.rad + o.rad + 0.4)) { ram(s, o, b); break; } } }
   s.x = clamp(s.x, -world.aw, world.aw); s.z = clamp(s.z, -world.az, world.az);
 }
 function spawnPoint(id) {
@@ -2473,7 +2505,7 @@ function ramTarget(s) {
 }
 function updateRamMark() {
   const el = $('ramtip'), s = me;
-  const ok = s && s.alive && phase === 'play' && holdT <= 0 && modeOf().boost && !NO_BOOST && !s.board && !raceDone(s) && (s.boosting || s.bst >= BOOST.min);
+  const ok = s && s.alive && phase === 'play' && holdT <= 0 && !(raceOn() && matchT < START_GRACE) && modeOf().boost && !NO_BOOST && !s.board && !raceDone(s) && (s.boosting || s.bst >= BOOST.min);
   const o = ok ? ramTarget(s) : null;
   ramMk.visible = !!o; el.style.display = o ? 'block' : 'none'; if (!o) return;
   const fast = !raceOn() || s.v - o.v * Math.cos(o.h - s.h) >= RAM_DV, st = !s.boosting ? 'ready' : fast ? 'hot' : 'slow';
@@ -2668,7 +2700,11 @@ function raceHud(dt) {
   gateBeam.forEach((m, i) => { m.visible = on; if (on) { const p = gatePosts(g)[i]; m.position.set(p[0], 8, p[1]); } });
   beamMat.opacity = 0.42 + 0.18 * Math.sin(time * 6);
   const fin = on && rc.c === LAPS() * NG; beamMat.color.set(fin ? (Math.sin(time * 10) > 0 ? '#ffffff' : '#222228') : '#ffe066'); raceArrow.material.color.set(fin ? '#ffffff' : '#ffd23a');
-  const dx = g.x - s.x, dz = g.z - s.z, dd = Math.hypot(dx, dz);
+  // the arrow follows the course (a point a little way ahead along the line), not the straight line to the gate,
+  // so at the figure of eight's crossing it shows which arm to take
+  const ahead = on ? routeWalk(s, rc, [26])[0] : null, gd = Math.hypot(g.x - s.x, g.z - s.z), tg = ahead && gd > 30 ? ahead : g;
+  const dx = tg.x - s.x, dz = tg.z - s.z, dd = Math.hypot(dx, dz);
+  updateGuide(on ? s : null, rc);
   raceArrow.visible = on && dd > 10;
   if (raceArrow.visible) { const r = s.half + 4.5; raceArrow.position.set(s.x + dx / dd * r, 0.2, s.z + dz / dd * r); raceArrow.rotation.set(-Math.PI / 2, Math.atan2(-dx, -dz), 0); }
 }
@@ -2825,11 +2861,16 @@ function clearMatch() {
 // the start grid: one row abreast across the start line when there is room, else two close rows with the second row
 // sitting in the gaps of the first. Who gets which slot is drawn (online: from the match id and the roster, so every
 // device draws the same), so nobody always starts in front or on the inside.
-const GRID = { back: 9, row2: 15, room: 5.2, max: 7, edge: 2 };   // 【線からの距離】【2列目の下がり幅】【横の最低間隔】【最大間隔】【岸との余白】
+const GRID = { back: 9, row2: 17, room: 8, max: 9, edge: 2.5 };   // 【線からの距離】【列の間隔】【横の最低間隔】【最大間隔】【岸との余白】
 function raceGrid(n) {
-  const g = course.gates[0], h = Math.atan2(-g.nz, g.nx), gap = (m) => Math.min(GRID.max, (2 * g.hw - 2 * GRID.edge) / Math.max(1, m));
-  const one = gap(n) >= GRID.room, rows = one ? [n] : [Math.ceil(n / 2), Math.floor(n / 2)], slots = [];
-  rows.forEach((m, r) => { const sp = gap(rows[0]); for (let i = 0; i < m; i++) { const lat = (i - (m - 1) / 2) * sp + (r && m === rows[0] ? sp / 2 : 0), back = GRID.back + r * GRID.row2; slots.push({ x: g.x - g.nx * back - g.nz * lat, z: g.z - g.nz * back + g.nx * lat, h }); } });
+  // as many abreast as fit with room to sail apart; each row behind sits in the gaps of the one ahead
+  const g = course.gates[0], h = Math.atan2(-g.nz, g.nx), span = 2 * g.hw - 2 * GRID.edge;
+  const per = clamp(Math.floor(span / GRID.room), 1, n), sp = Math.min(GRID.max, span / per), slots = [];
+  for (let r = 0, left = n; left > 0; r++) {   // rows of per, per - 1, per, ... : a shorter row sits in the gaps
+    const cap = r % 2 && per > 1 ? per - 1 : per, m = Math.min(cap, left), back = GRID.back + r * GRID.row2;
+    for (let k = 0; k < m; k++) { const lat = (k - (m - 1) / 2) * sp; slots.push({ x: g.x - g.nx * back - g.nz * lat, z: g.z - g.nz * back + g.nx * lat, h }); }
+    left -= m;
+  }
   let sd = (matchId * 7919 + 13) | 0; for (const r of roster) for (const ch of String(r.i)) sd = (sd * 31 + ch.charCodeAt(0)) | 0;
   const rr = mode === 'solo' ? Math.random : rng(sd >>> 0);
   for (let i = slots.length - 1; i > 0; i--) { const k = (rr() * (i + 1)) | 0; [slots[i], slots[k]] = [slots[k], slots[i]]; }
