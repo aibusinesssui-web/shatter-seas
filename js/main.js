@@ -4,11 +4,11 @@
 // with the same seeds, so a ship breaks the same way everywhere. Each device sails its own ship(s); the room's
 // creator (the host) also runs the CPUs, the clock, the map seed, the floating buffs and the sea's threats.
 import * as THREE from 'three';
-import { Grid, hash3, rng, meshGrid } from './voxel.js?v=202612170500';
-import { TYPES, TYPE_KEYS, buildShip, SHIP_HEX, WORLD_HEX, CREWS, GLOW_IDS, buildIsland, buildRock, buildTentacle, buildBarrel, buildCrate, VI } from './designs.js?v=202612170500';
-import { sfx, unlockAudio, startMusic, setMusic, musicIsOn, setMood, musicState, setTrack } from './audio.js?v=202612170500';
-import { Net, getRoom, PeerNet, RelayNet, peerSupported, RECONNECT_T } from './net.js?v=202612170500';
-import { COURSES, COURSE_KEYS, genCourse, RACE_LAPS } from './race.js?v=202612170500';
+import { Grid, hash3, rng, meshGrid } from './voxel.js?v=202612170700';
+import { TYPES, TYPE_KEYS, buildShip, SHIP_HEX, WORLD_HEX, CREWS, GLOW_IDS, buildIsland, buildRock, buildTentacle, buildBarrel, buildCrate, VI } from './designs.js?v=202612170700';
+import { sfx, unlockAudio, startMusic, setMusic, musicIsOn, setMood, musicState, setTrack } from './audio.js?v=202612170700';
+import { Net, getRoom, PeerNet, RelayNet, peerSupported, RECONNECT_T } from './net.js?v=202612170700';
+import { COURSES, COURSE_KEYS, genCourse, RACE_LAPS } from './race.js?v=202612170700';
 window.__started = true;
 
 // ------------------------------------------------------------------ tuning
@@ -803,8 +803,47 @@ function updateGuide(s, rc) {
   const pts = routeWalk(s, rc, guideM.map((_, i) => GUIDE.from + i * GUIDE.step));
   guideM.forEach((m, i) => { const p = pts[i]; m.visible = !!p; if (!p) return; m.position.set(p.x, 0.3, p.z); m.rotation.y = Math.atan2(-p.ux, -p.uz); m.material.opacity = 0.35 + 0.5 * Math.max(0, Math.sin(time * 6 - i * 0.9)); });
 }
+// the kraken's lair: each tentacle keeps its own beat on the race clock (so every device sees the same):
+// a red ring and bubbles, then it bursts up (anything on the spot is thrown), stands in the way, and slams down across the channel
+const LAIR = { r: 2.6, hitR: 5.5, slamW: 2.5, spin: 0.9, size: 1.5 };   // 【立っている触手の当たりの太さ】【飛び出しで巻き込む半径】【叩きつけの幅】【よろめく秒数】【触手の大きさ】
+const lairRingMat = new THREE.MeshBasicMaterial({ color: '#ff3a5a', transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide });
+function lairState(sp, t) {
+  const K = course.krak, p = (((t + sp.o) % K.cycle) + K.cycle) % K.cycle;
+  return p < K.warn ? ['warn', p] : p < K.warn + K.up ? ['up', p - K.warn] : p < K.warn + K.up + 0.6 ? ['slam', p - K.warn - K.up] : ['off', 0];
+}
+function updateLair(dt) {
+  if (!GIM.lair) return;
+  const len = tentGrid.g.sy * VT * LAIR.size, live = phase === 'play' && holdT <= 0 && matchT > 0;
+  lairRingMat.opacity = 0.45 + 0.4 * Math.sin(time * 12);
+  for (const T of GIM.lair) {
+    const { sp, h, rg } = T, K = course.krak, [st, u] = live ? lairState(sp, matchT) : ['off', 0], cyc = Math.floor((matchT + sp.o) / K.cycle);
+    if (cyc !== T.cyc) { T.cyc = cyc; T.upHit = false; T.slamHit = false; }
+    rg.visible = st === 'warn' && u > 0.1; h.visible = st === 'up' || st === 'slam';
+    const near = Math.hypot(sp.x - camT.x, sp.z - camT.z) < 80, p = new THREE.Vector3(sp.x, 0, sp.z);
+    if (st === 'warn') { if (near && Math.random() < dt * 10) ring(p, 8, 3 + u * 2, 0.5, 0.22); continue; }
+    if (st === 'up') {
+      h.position.set(sp.x, -10 + Math.min(1, u / 0.3) * 10, sp.z); h.quaternion.setFromAxisAngle(T.axis, Math.sin(time * 3 + sp.o) * 0.12);
+      if (!T.upHit) { T.upHit = true; if (near) { splash(p, 30, true); sfx.slam(hearVol(p)); }
+        for (const s of ships) if (s.own && s.alive && s.axisDist(sp.x, sp.z) < LAIR.hitR) { const st0 = s.stun || 0; if (spinOut(s, LAIR.spin) !== 'g' && s === me) toast('クラーケンの触手に跳ね上げられた！', '#ff8aa0'); if ((s.stun || 0) > st0) SIM.tentUp = (SIM.tentUp || 0) + 1; } }
+      for (const s of ships) { if (!s.own || !s.alive) continue; const d = s.axisDist(sp.x, sp.z), min = LAIR.r + s.rad; if (d < min) { const dx = s.x - sp.x, dz = s.z - sp.z, l = Math.hypot(dx, dz) || 1; s.x += dx / l * (min - d); s.z += dz / l * (min - d); s.v *= 0.96; } }   // a standing tentacle is a post in the way
+      continue;
+    }
+    if (st === 'slam') {
+      const q = Math.min(1, u / 0.25); h.position.set(sp.x, u > 0.3 ? -(u - 0.3) * 30 : 0, sp.z); h.quaternion.setFromAxisAngle(T.axis, q * q * 1.5);
+      if (u >= 0.25 && !T.slamHit) {
+        T.slamHit = true; const tip = p.clone().addScaledVector(T.dir, len * 0.6);
+        if (near) { splash(tip, 34, true); smokeAt(tip, 3); sfx.slam(hearVol(tip)); if (Math.hypot(tip.x - camT.x, tip.z - camT.z) < 40) shake = Math.max(shake, 0.4); }
+        for (const s of ships) {
+          if (!s.own || !s.alive) continue;
+          const ax = s.x - sp.x, az = s.z - sp.z, al = clamp(ax * T.dir.x + az * T.dir.z, 0, len), d = Math.hypot(ax - T.dir.x * al, az - T.dir.z * al);
+          if (d < s.rad + LAIR.slamW) { const st0 = s.stun || 0; if (spinOut(s, LAIR.spin) !== 'g' && s === me) toast('クラーケンの触手に叩かれた！', '#ff8aa0'); if ((s.stun || 0) > st0) SIM.tentSlam = (SIM.tentSlam || 0) + 1; }
+        }
+      }
+    }
+  }
+}
 function updateRace(dt) {
-  updateBoxes(dt); updateCourseFx(dt); updateKraken(dt); updateHomings(dt);
+  updateBoxes(dt); updateCourseFx(dt); updateLair(dt); updateKraken(dt); updateHomings(dt);
   for (const m of mines) { m.t += dt; m.m.position.y = Math.sin(time * 2 + m.x) * 0.1; m.m.rotation.y += dt * 0.4; }
   for (const m of mines.slice()) if (m.t > 50) popMine(m.id, false);
   for (const r of ropes) { r.t -= dt; const a = byId(r.a), b = byId(r.b); if (a && b) { const p = r.line.geometry.attributes.position; p.setXYZ(0, a.x, 1.6, a.z); p.setXYZ(1, b.x, 1.6, b.z); p.needsUpdate = true; } }
@@ -815,7 +854,7 @@ function updateRace(dt) {
 // Everything here follows from the course data, the clock and the laps sailed, so every device sees the same sea
 // without sending anything: shells fall on a fixed schedule, the tide goes out once anyone starts the second lap.
 let raceStorm = false;   // the second lap has begun: the wind lanes turn round and the tide goes out
-let courseKey = (() => { try { const k = localStorage.getItem('kp-course'); return COURSES[k] ? k : COURSE_KEYS[0]; } catch (e) { return COURSE_KEYS[0]; } })();
+let courseKey = (() => { try { const k = localStorage.getItem('kp-course'); return COURSES[k] || k === 'random' ? k : COURSE_KEYS[0]; } catch (e) { return COURSE_KEYS[0]; } })();   // 'random': drawn when the race starts
 let matchCourse = COURSE_KEYS[0];   // the course of the match being sailed (a guest takes the host's)
 const FORT = { per: 0.42, fly: 1.5, r: 4.2 };   // 【砲撃の間隔】【着弾までの秒数】【爆風の半径】
 const WIND = { k: 0.17, push: 1.6 };            // 【風の帯の速さ】追い風で＋、向かい風で－ 【流される強さ】
@@ -924,6 +963,15 @@ function buildGimmicks(c) {
     for (const [a, c2] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) parts.push([x + a * 4.2, b + 4.8, z + c2 * 4.2, a ? 2.2 : 0.8, 0.8, c2 ? 2.2 : 0.8, '#22222a']);
     parts.push([x, b + 10, z, 0.3, 6, 0.3, '#6b4526'], [x + 1.4, b + 12.2, z, 2.6, 1.6, 0.15, '#1d2c55'], [x + 1.4, b + 12.2, z, 0.9, 0.9, 0.2, '#f2f2ee']);
   }
+  // the kraken's lair: a tentacle under each spot, and a red ring that shows on the water before it bursts out
+  GIM.lair = c.krak ? c.krak.spots.map((sp, i) => {
+    let bd = 1e9, ux = 1, uz = 0;   // it slams across the channel: square to the nearest leg of the line
+    c.wps.forEach((a, j) => { const b = c.wps[(j + 1) % c.wps.length], dx = b.x - a.x, dz = b.z - a.z, L = Math.hypot(dx, dz) || 1, t = clamp(((sp.x - a.x) * dx + (sp.z - a.z) * dz) / (L * L), 0, 1), d = Math.hypot(sp.x - a.x - dx * t, sp.z - a.z - dz * t); if (d < bd) { bd = d; ux = dx / L; uz = dz / L; } });
+    const sd = i % 2 ? 1 : -1, dir = new THREE.Vector3(-uz * sd, 0, ux * sd), axis = new THREE.Vector3(0, 1, 0).cross(dir).normalize();
+    const h = new THREE.Group(), m = new THREE.Mesh(tentGeo, voxMat); m.castShadow = true; h.add(m); h.scale.setScalar(LAIR.size); h.visible = false; scene.add(h); world.meshes.push(h);
+    const rg = new THREE.Mesh(new THREE.RingGeometry(0.8, 1, 32), lairRingMat); rg.rotation.x = -Math.PI / 2; rg.position.set(sp.x, 0.35, sp.z); rg.scale.setScalar(LAIR.hitR); rg.visible = false; rg.renderOrder = 4; scene.add(rg); world.meshes.push(rg);
+    return { sp, h, rg, dir, axis, cyc: -1, upHit: false, slamHit: false };
+  }) : null;
   // the wreck: ribs arching over the water, broken planking along both sides
   for (const r of c.ribs || []) {
     const lx = -r.nz, lz = r.nx, w = r.hw + 1.2, yw = yawOf(lx, lz);
@@ -1976,7 +2024,7 @@ function aiRace(s, dt) {
       const ix = a.x - pa.x, iz = a.z - pa.z, ox = b.x - a.x, oz = b.z - a.z, ang = Math.atan2(ix * oz - iz * ox, ix * ox + iz * oz), q = clamp((Math.abs(ang) - 0.2) / 0.6, 0, 1) * (cpuLevel > 1 ? 1 : 0.7);
       lnK = lnK * (1 - q) + Math.sign(ang) * 0.6 * q;
     }
-    const ln = lnK * PTH[ia][2] * (gp && !early ? 0.5 : 1); tx += -sz / l * ln; tz += sx / l * ln;
+    const ln = lnK * PTH[ia][2] * (gp ? (early ? 0.8 : 0.5) : 1); tx += -sz / l * ln; tz += sx / l * ln;
     if (early && ia <= 1) { const ux = sx / l, uz = sz / l, al = (s.x - a.x) * ux + (s.z - a.z) * uz + 30; tx = a.x + ux * al - uz * ln; tz = a.z + uz * al + ux * ln; }   // off the grid: sail straight on down its own lane
   }
   if (back == null && holdT <= 0 && TRAFFIC.on) {   // traffic: a slower ship in the way ahead is passed on its open side, not rammed from behind
@@ -1997,6 +2045,11 @@ function aiRace(s, dt) {
   }
   let want = back != null ? back : head(tx, tz);
   if (back == null && s.ritems.length < RITEM_MAX) for (const bx of rboxes) { if (bx.back > 0) continue; const di = Math.hypot(bx.x - s.x, bx.z - s.z); if (di < 22 && Math.abs(wrap(head(bx.x, bx.z) - want)) < 0.4) { want = head(bx.x, bx.z); break; } }
+  if (GIM.lair && L.smart && back == null) for (const T of GIM.lair) {   // keep clear of a tentacle that is up, or about to be
+    const st = lairState(T.sp, matchT + 0.9)[0], st0 = lairState(T.sp, matchT)[0]; if (st === 'off' && st0 === 'off') continue;
+    const dm = Math.hypot(T.sp.x - s.x, T.sp.z - s.z), rel = wrap(head(T.sp.x, T.sp.z) - want);
+    if (dm < 22 && Math.abs(rel) < 0.5) { want = want + (rel >= 0 ? -0.5 : 0.5); break; }
+  }
   for (const m of mines) { const dm = Math.hypot(m.x - s.x, m.z - s.z); if (dm < 16 && Math.abs(wrap(head(m.x, m.z) - s.h)) < 0.35 && L.smart) { want = s.h + (wrap(head(m.x, m.z) - s.h) >= 0 ? -0.6 : 0.6); break; } }   // steer round a mine ahead
   if (course.fort && L.smart && Math.hypot(course.fort.x - s.x, course.fort.z - s.z) < 80) for (let kk = Math.ceil((matchT - FORT.fly * 0.75) / fortPer()); kk <= Math.floor(matchT / fortPer()); kk++) {   // a shell's red ring on the water ahead
     if (kk < 1 || !shellOn(kk)) continue; const [mx, mz] = fortTarget(kk), dm = Math.hypot(mx - s.x, mz - s.z), rel = wrap(head(mx, mz) - s.h);
@@ -2552,6 +2605,7 @@ function drawMinimap(dt) {
     for (const ch of course.chans) { mmx.lineWidth = Math.max(2, ch.pts[0][2] * 1.7 * k); mmx.beginPath(); ch.pts.forEach((p, i) => (i ? mmx.lineTo(X(p[0]), Z(p[1])) : mmx.moveTo(X(p[0]), Z(p[1])))); if (ch.closed) mmx.closePath(); mmx.stroke(); }
     mmx.lineWidth = 1;
     for (const m of mines) { mmx.fillStyle = '#ff6a3a'; mmx.fillRect(X(m.x) - 1.5, Z(m.z) - 1.5, 3, 3); }
+    if (GIM.lair) for (const T of GIM.lair) { const st = lairState(T.sp, matchT)[0]; mmx.fillStyle = st === 'off' ? '#7a4a8a' : '#ff3a5a'; mmx.beginPath(); mmx.arc(X(T.sp.x), Z(T.sp.z), st === 'off' ? 2 : 3.2, 0, 6.29); mmx.fill(); }
     if (course.vortex) { const v = course.vortex; mmx.strokeStyle = '#9fe0ff'; mmx.lineWidth = 1.5; mmx.beginPath(); mmx.arc(X(v.x), Z(v.z), v.r * k, 0, 6.29); mmx.stroke(); mmx.lineWidth = 1; }
     for (const w of course.currents || []) { mmx.strokeStyle = 'rgba(150,225,255,.7)'; mmx.lineWidth = Math.max(1.5, w.pts[0][2] * w.w * 1.4 * k); mmx.beginPath(); w.pts.forEach((p, i) => (i ? mmx.lineTo(X(p[0]), Z(p[1])) : mmx.moveTo(X(p[0]), Z(p[1])))); mmx.stroke(); mmx.lineWidth = 1; }
     if (course.fort) { mmx.fillStyle = course.fort.volcano ? (GIM.volcState === 'on' && blink0() ? '#ffd23a' : '#ff6a1a') : '#d83a2a'; mmx.fillRect(X(course.fort.x) - 3, Z(course.fort.z) - 3, 6, 6); }
@@ -2877,11 +2931,12 @@ function raceGrid(n) {
   return slots;
 }
 function startMatch(seed) {
-  if (mode !== 'online' || isHost) { matchMode = gameMode; matchCourse = courseKey; }
+  if (mode !== 'online' || isHost) { matchMode = gameMode; matchCourse = courseKey === 'random' ? COURSE_KEYS[(Math.random() * COURSE_KEYS.length) | 0] : courseKey; }   // the host draws a random course; guests get the drawn one
   setTrack(matchMode === 'race' ? 'race' : 'battle');
   clearMatch(); finalRk = null; finalTeam = null; teamWin = -1;
   teamOn = roster.some((r) => r.tm != null);
   if (matchMode === 'race') buildCourse(COURSES[matchCourse] ? matchCourse : COURSE_KEYS[0], wideFor(roster.length));   // (the roster is the same on every device)
+  if (matchMode === 'race') setTimeout(() => { if (raceOn()) toast('コース：' + course.name, '#ffffff'); }, 300);   // (a random draw shows which one it is)
   else buildWorld(seed, roster.length);
   const ck = matchMode === 'race' ? course.cam : 1; camKs = ck; if (camK !== ck) { camK = ck; camProj(); }
   const grid = matchMode === 'race' ? raceGrid(roster.length) : null;
@@ -3057,7 +3112,7 @@ function renderLobby(others) {
   if (isHost) setLobbyNote(waiting ? '全員の準備完了を待っています（あと' + waiting + '人）' : '');
   setHidden($('lobby-host'), !isHost); setHidden($('lobby-guest'), isHost); setHidden($('b-sail'), !isHost); setHidden($('b-ready'), isHost);
   setText($('lobby-size'), ts ? ts + '対' + ts : (humans + cpus) + ' SHIPS');
-  if (!isHost) { setText($('b-ready'), myReady ? '準備完了を取り消す' : '準備完了'); if ($('b-ready').classList.contains('ghost') !== myReady) $('b-ready').classList.toggle('ghost', myReady); const h = others.find((p) => p.presence && p.presence.host === 1), g = h && h.presence.g, gt = g && g.ts; setLobbyNote(!h ? 'ホスト待ち' : g && g.st !== 'lobby' ? '試合中。次の試合から参加できます' : myReady ? '準備完了！ ホストの出航を待っています' : '船を選んだら「準備完了」を押してね');  setText($('lobby-rule'), 'モード：' + (MODES[g && g.md] || MODES.battle).name + '　' + (g && g.md === 'race' ? 'ルール：' + ((COURSES[g.ck] || COURSES[COURSE_KEYS[0]]).laps || RACE_LAPS) + '周レース（' + (COURSES[g.ck] || COURSES[COURSE_KEYS[0]]).name + '）' : gt ? 'ルール：チーム戦 ' + gt + '対' + gt + '（チームは出航時に決まる）' : 'ルール：個人戦')); }
+  if (!isHost) { setText($('b-ready'), myReady ? '準備完了を取り消す' : '準備完了'); if ($('b-ready').classList.contains('ghost') !== myReady) $('b-ready').classList.toggle('ghost', myReady); const h = others.find((p) => p.presence && p.presence.host === 1), g = h && h.presence.g, gt = g && g.ts; setLobbyNote(!h ? 'ホスト待ち' : g && g.st !== 'lobby' ? '試合中。次の試合から参加できます' : myReady ? '準備完了！ ホストの出航を待っています' : '船を選んだら「準備完了」を押してね');  setText($('lobby-rule'), 'モード：' + (MODES[g && g.md] || MODES.battle).name + '　' + (g && g.md === 'race' ? 'ルール：' + (g.ck === 'random' ? RACE_LAPS + '〜3' : ((COURSES[g.ck] || COURSES[COURSE_KEYS[0]]).laps || RACE_LAPS)) + '周レース（' + (g.ck === 'random' ? 'コースはランダム' : (COURSES[g.ck] || COURSES[COURSE_KEYS[0]]).name) + '）' : gt ? 'ルール：チーム戦 ' + gt + '対' + gt + '（チームは出航時に決まる）' : 'ルール：個人戦')); }
 }
 // CPUs in an online match: free-for-all up to 3; a team battle fills every empty seat so both sides are even
 const effTeam = () => (gameMode === 'race' ? 0 : teamSize);   // a race is always every ship for itself
@@ -3111,7 +3166,7 @@ for (const b of document.querySelectorAll('#modesel button')) b.onclick = () => 
 renderModes();
 function renderCourse() { for (const b of document.querySelectorAll('.csel button')) b.classList.toggle('on', b.dataset.ck === courseKey); }
 for (const b of document.querySelectorAll('.csel button')) b.onclick = () => { sfx.click(); courseKey = b.dataset.ck; try { localStorage.setItem('kp-course', courseKey); } catch (e) { /* ok */ } renderCourse(); warmCourse(); };
-function warmCourse() { setTimeout(() => { if (gameMode === 'race' && phase !== 'play') { courseOf(courseKey); setTimeout(() => { if (phase !== 'play') courseOf(courseKey, WIDE.k); }, 400); } }, 60); }   // the course is generated once, before the race starts
+function warmCourse() { setTimeout(() => { if (gameMode === 'race' && phase !== 'play' && COURSES[courseKey]) { courseOf(courseKey); setTimeout(() => { if (phase !== 'play') courseOf(courseKey, WIDE.k); }, 400); } }, 60); }   // the course is generated once, before the race starts
 renderCourse(); warmCourse();
 $('b-solo').onclick = () => { sfx.click(); unlockAudio(); startMusic(); shipNext = 'solo'; $('ship-solo').hidden = false; $('ship-title').textContent = gameMode === 'race' ? 'ひとりで（レース）' : 'ひとりで（CPU戦）'; renderShipCards($('cards')); show('p-ship'); };
 $('b-online').onclick = () => { sfx.click(); unlockAudio(); startMusic(); show('p-online'); getRoom().then((r) => { const ok = !!r || typeof WebSocket === 'function' || peerSupported(); $('b-create').disabled = $('b-join').disabled = !ok; $('online-note').textContent = ok ? '' : 'このブラウザでは使えません'; }); };
