@@ -4,11 +4,11 @@
 // with the same seeds, so a ship breaks the same way everywhere. Each device sails its own ship(s); the room's
 // creator (the host) also runs the CPUs, the clock, the map seed, the floating buffs and the sea's threats.
 import * as THREE from 'three';
-import { Grid, hash3, rng, meshGrid } from './voxel.js?v=202612170100';
-import { TYPES, TYPE_KEYS, buildShip, SHIP_HEX, WORLD_HEX, CREWS, GLOW_IDS, buildIsland, buildRock, buildTentacle, buildBarrel, buildCrate, VI } from './designs.js?v=202612170100';
-import { sfx, unlockAudio, startMusic, setMusic, musicIsOn, setMood, musicState, setTrack } from './audio.js?v=202612170100';
-import { Net, getRoom, PeerNet, RelayNet, peerSupported, RECONNECT_T } from './net.js?v=202612170100';
-import { COURSES, COURSE_KEYS, genCourse, RACE_LAPS } from './race.js?v=202612170100';
+import { Grid, hash3, rng, meshGrid } from './voxel.js?v=202612170300';
+import { TYPES, TYPE_KEYS, buildShip, SHIP_HEX, WORLD_HEX, CREWS, GLOW_IDS, buildIsland, buildRock, buildTentacle, buildBarrel, buildCrate, VI } from './designs.js?v=202612170300';
+import { sfx, unlockAudio, startMusic, setMusic, musicIsOn, setMood, musicState, setTrack } from './audio.js?v=202612170300';
+import { Net, getRoom, PeerNet, RelayNet, peerSupported, RECONNECT_T } from './net.js?v=202612170300';
+import { COURSES, COURSE_KEYS, genCourse, RACE_LAPS } from './race.js?v=202612170300';
 window.__started = true;
 
 // ------------------------------------------------------------------ tuning
@@ -390,6 +390,9 @@ const hearPan = (p) => clamp(panV.set(p.x, p.y || 0, p.z).project(camera).x, -1,
 // battle stats; guns only fire with shot picked up from the course crates.
 // a race: hulls that have just rammed, or one that reels, slide past each other instead of locking together
 const RAM_PASS = 1.2;   // 【体当たり後にすり抜ける秒数】
+let RAM_DV = 4;          // 【レースで体当たりになる、相手との速さの差】
+const RAM_SEE = 18;      // 【体当たりの目印を出す前方の距離】
+const RBOX_BACK = 1.2;  // 【アイテム箱が復活するまでの秒数】
 const reeling = (o) => (o.own ? o.stun > 0 : !!(o.fl & FL.reel));
 const passes = (s, o) => reeling(s) || reeling(o) || s.passT[o.id] > time || (o.passT && o.passT[s.id] > time) || s.ramCd[o.id] > time;
 const RACE_TIME = 420, RACE_RESPAWN = 2.5, RACE_FLOOD = 0.35;   // 【浸水の速さ（レース）】 a race is lost by being knocked about, not sunk
@@ -545,7 +548,8 @@ function clearRace() {
 // the race is won once it passes LAPS x gates), f = finish time, w = a CPU's next point on the racing line
 const rcOf = (id) => { const m = meta[id]; if (!m) return null; if (!m.rc) m.rc = { c: 0, f: null, w: 0 }; return m.rc; };
 const raceDone = (s) => raceOn() && !!meta[s.id] && !!meta[s.id].rc && meta[s.id].rc.f != null;
-const raceLap = (rc) => clamp(Math.ceil(Math.max(1, rc.c) / course.gates.length), 1, RACE_LAPS);
+const LAPS = () => (course && course.laps) || RACE_LAPS;   // laps of this course
+const raceLap = (rc) => clamp(Math.ceil(Math.max(1, rc.c) / course.gates.length), 1, LAPS());
 function raceGate(s, px, pz) {   // did this own ship just sail through its next gate?
   const rc = rcOf(s.id); if (!rc || rc.f != null || holdT > 0 || phase !== 'play') return;
   if (rc.px != null && Math.hypot(rc.px - s.x, rc.pz - s.z) < 25) { px = rc.px; pz = rc.pz; }   // (a respawn jump is not a crossing)   // from where it was last checked: a shove by a ram or a collision counts too
@@ -557,14 +561,14 @@ function raceGate(s, px, pz) {   // did this own ship just sail through its next
     return;
   }
   rc.c++;
-  if (rc.c > RACE_LAPS * NG) {
+  if (rc.c > LAPS() * NG) {
     rc.f = r2(matchT);
     const place = Object.keys(meta).filter((id) => meta[id].rc && meta[id].rc.f != null).length;
     if (s === me) { banner(place === 1 ? 'ゴール！ 1着！' : 'ゴール！ ' + place + '着', 3); sfx.horn(); burstConfetti(place === 1 ? 40 : 18); flashT = 0.25; }
     return;
   }
   if (s !== me) return;
-  if (rc.c > 1 && rc.c % NG === 1) { const lap = raceLap(rc); banner(lap === RACE_LAPS ? '最終ラップ！ ゴールは白黒のゲート' : 'LAP ' + lap + '/' + RACE_LAPS, 1.6); sfx.horn(); }
+  if (rc.c > 1 && rc.c % NG === 1) { const lap = raceLap(rc); banner(lap === LAPS() ? '最終ラップ！ ゴールは白黒のゲート' : 'LAP ' + lap + '/' + LAPS(), 1.6); sfx.horn(); }
   else if (rc.c > 1) sfx.pop();
 }
 // how far along the course: gates passed, plus the fraction of the way along the centre line to the next gate
@@ -609,11 +613,12 @@ function rollItem(s) {
 }
 function updateBoxes(dt) {
   for (const b of rboxes) {
-    if (b.back > 0) { b.back -= dt; b.m.visible = b.back <= 0; if (b.back > 0) continue; }
+    if (b.back > 0) { b.back -= dt; b.m.visible = b.back <= 0; if (b.back > 0) continue; b.pop = 0.35; }
+    if (b.pop > 0) { b.pop = Math.max(0, b.pop - dt); const k = 1 - b.pop / 0.35; b.m.scale.setScalar(k < 0.7 ? k / 0.7 * 1.25 : 1.25 - (k - 0.7) / 0.3 * 0.25); }   // pops back up out of the sea
     b.m.rotation.y += dt * 1.2; b.m.position.y = 0.2 + Math.sin(time * 2.5 + b.i) * 0.15;
     for (const s of ships) {
       if (!s.alive || s.axisDist(b.x, b.z) > s.rad + 1.6) continue;
-      b.back = 3; b.m.visible = false; sparksAt(new THREE.Vector3(b.x, 1, b.z), 14);
+      b.back = RBOX_BACK; b.m.visible = false; sparksAt(new THREE.Vector3(b.x, 1, b.z), 14);
       if (s.own && s.ritems.length < RITEM_MAX && phase === 'play') giveRItem(s, rollItem(s));
       break;
     }
@@ -797,6 +802,28 @@ const geyserOn = (t) => { const G = course.wave.geyser; return ((t % G.cycle) + 
 const GIM = { tideK: [], tideUp: [], tideM: null, tideMouth: null, lampM: null, lampMat: null, waveM: null, shellM: [], markM: [], lastK: null, fireK: null };
 const unitBox = new THREE.BoxGeometry(1, 1, 1);
 const yawOf = (dx, dz) => Math.atan2(-dz, dx);   // the rotation that lays a box's length along (dx, dz)
+// a sunk ship's voxels, built once per look: 0 = a hulk lying over, 1 = broken in two, 2 = turned turtle
+const WRECK_GEO = [];
+function wreckGeo(kind) {
+  if (WRECK_GEO[kind]) return WRECK_GEO[kind];
+  const key = ['ghost', 'brig', 'sloop'][kind], T = TYPES[key], b = buildShip(key), g = b.g, L = b.L, WL = b.WL;
+  const hole = [L * (kind === 2 ? 0.55 : 0.38), WL + 3, kind ? b.W - 1 : 0];
+  for (let y = 0; y < g.sy; y++) for (let z = 0; z < g.sz; z++) for (let x = 0; x < g.sx; x++) {
+    let id = g.get(x, y, z); if (!id) continue;
+    const r = hash3(x * 3 + kind, y, z);
+    if (id === 10 || id === 16) { if (r < 0.5 || hash3(z, x, y) < 0.25) id = 0; else id = 52; }   // rags of sail
+    else if (GLOW_IDS.has(id) || id === 7) id = 8;                              // the lamps are out
+    else if (Math.hypot(x - hole[0], (y - hole[1]) * 1.3, z - hole[2]) < 4.5 + r * 1.5) id = 0;   // a breach in the side
+    else if (y <= WL + 2 + (hash3(x, z, 5) < 0.4 ? 1 : 0)) id = r < 0.12 ? 51 : 50;   // weed and barnacles where the sea washes
+    else if (r < 0.05 && y < WL + 9) id = 0;                                    // rotted planks
+    if (id === 0 || id !== g.get(x, y, z)) g.set(x, y, z, id);
+  }
+  // masts: the first snapped off low, the main snapped halfway, the rest kept with their rags
+  T.masts.forEach((m, k) => { const cut = k === 0 ? T.deck + 8 : k === 1 ? T.deck + 13 + kind * 3 : 999; for (let y = cut; y < g.sy; y++) for (let z = 0; z < g.sz; z++) for (let x = m.x - 9; x <= m.x + 9; x++) if (x >= 0 && x < L && g.get(x, y, z) && Math.abs(x - m.x) < 9 && !(k === 1 && y < cut + 1)) g.set(x, y, z, 0); });
+  const dark = C('#262a24'), col = (id) => id === 50 ? C('#2f4a2c') : id === 51 ? C('#8c8a76') : id === 52 ? C('#7d8078') : id === 8 ? C('#1c1c20') : C(SHIP_HEX[id] || '#3b2a22').clone().lerp(dark, 0.5);
+  const cut = Math.round(L * 0.5), mk = (xr) => meshGrid(g, col, 0.21, L / 2, WL, b.W / 2, null, xr).geo;
+  return (WRECK_GEO[kind] = kind === 1 ? { kind, a: mk([0, cut - 1]), b: mk([cut + 1, L]), cut: (cut - L / 2) * 0.21 } : { kind, a: mk(), cut: 0 });
+}
 function boxMesh(list, mat) {   // [x, y, z, sx, sy, sz, colour, yaw] -> one instanced mesh
   const m = new THREE.InstancedMesh(unitBox, mat || gatePostMat, list.length);
   list.forEach(([x, y, z, sx, sy, sz, col, ry], i) => { dummy.position.set(x, y, z); dummy.rotation.set(0, ry || 0, 0); dummy.scale.set(sx, sy, sz); dummy.updateMatrix(); m.setMatrixAt(i, dummy.matrix); m.setColorAt(i, C(col)); });
@@ -874,12 +901,19 @@ function buildGimmicks(c) {
     parts.push([r.x, 6.3, r.z, w * 1.3, 0.7, 0.8, '#5a3a24', yw]);
     for (const sd of [-1, 1]) parts.push([r.x + lx * (w + 0.6) * sd, 1.1, r.z + lz * (w + 0.6) * sd, 6.5, 2.2, 0.5, '#6b4526', yawOf(r.nx, r.nz)]);
   }
-  // sunk ships: a dark hull lying low, a broken mast, a rag of sail
-  for (const h of c.hulks || []) {
-    const ry = -h.yaw, cx = Math.cos(h.yaw), cz = Math.sin(h.yaw);
-    parts.push([h.x, 0.5, h.z, 13, 2.2, 4.6, '#33261b', ry], [h.x + cx * 4, 1.6, h.z + cz * 4, 3.6, 1.4, 3.4, '#4a3424', ry], [h.x - cx * 5, 1.2, h.z - cz * 5, 2.4, 1.2, 3.6, '#2a1f16', ry]);
-    parts.push([h.x - cx * 1, 3.6, h.z - cz * 1, 0.7, 6.2, 0.7, '#2e2118'], [h.x - cx * 1, 5.2, h.z - cz * 1 + 0.4, 0.2, 2.6, 3.4, '#8f9488', ry + 1.2]);
-  }
+  // sunk ships: real voxel hulls, rotted dark and green at the waterline, lying over, bow down or broken in two
+  (c.hulks || []).forEach((h, i) => {
+    const W = wreckGeo(i % 3), out = new THREE.Group(); out.position.set(h.x, 0, h.z); out.rotation.y = -h.yaw;
+    const put = (geo, px, rx, rz, y) => { const pv = new THREE.Group(); pv.position.set(px, y, 0); pv.rotation.set(rx, 0, rz); const m = new THREE.Mesh(geo, voxMat); m.position.x = -px; m.castShadow = m.receiveShadow = true; pv.add(m); out.add(pv); };
+    const fl = i % 2 ? 1 : -1;
+    if (W.kind === 0) put(W.a, 0, 0.42 * fl, -0.1, -0.9);                       // lying over on one side, bow down
+    else if (W.kind === 1) { put(W.a, W.cut, 0.18 * fl, -0.24, -1.2); put(W.b, W.cut, -0.12 * fl, 0.27, -1.2); }   // broken in two, both ends rising
+    else put(W.a, 0, 2.1 * fl, 0.06, -0.1);                                    // turned turtle: the keel shows
+    scene.add(out); world.meshes.push(out);
+    const cx = Math.cos(h.yaw), cz = Math.sin(h.yaw);
+    for (let k = 0; k < 5; k++) { const a = hash3(i, k, 7) * 6.28, d = 7 + hash3(k, i, 3) * 5; parts.push([h.x + Math.cos(a) * d, 0.15, h.z + Math.sin(a) * d, 1.8 + hash3(i, k, 1) * 1.6, 0.3, 0.45, k % 2 ? '#3a2a1c' : '#4a3424', a]); }   // floating planks
+    parts.push([h.x - cx * 9 + cz * 2, 0.35, h.z - cz * 9 - cx * 2, 0.9, 1, 0.9, '#5a3a22']);   // a barrel adrift
+  });
   if (c.lighthouse) {   // the lighthouse: a striped tower, a lamp room on top
     const { x, z } = c.lighthouse;
     for (let k = 0; k < 7; k++) parts.push([x, 2.4 + k * 2, z, 4.4 - k * 0.3, 2, 4.4 - k * 0.3, k % 2 ? '#d83a2a' : '#f2f2ee']);
@@ -2062,7 +2096,7 @@ function collide(s) {
     const dx = p[0] - q[0], dz = p[1] - q[1], d = Math.hypot(dx, dz) || 1e-3, min = s.rad + o.rad;
     if (d < min) { const k = (o.own ? 0.5 : 1) * (rs ? clamp(2 * RS(o).mass / (RS(s).mass + RS(o).mass), 0.4, 1.6) : 1); s.x += dx / d * (min - d) * k; s.z += dz / d * (min - d) * k; s.v *= rs ? 0.997 : 0.99; }   // in a race the heavier hull shoves the lighter one aside
   }
-  if (s.boosting) { const b = s.circles()[0]; for (const o of ships) { if (!foeOk(s, o) || o.board || s.ramCd[o.id] > time) continue; if (rs && s.v - o.v * Math.cos(o.h - s.h) < 6) continue;   /* a race: only a real charge counts, not a nudge in the pack */ if (o.circles().some((q) => Math.hypot(b[0] - q[0], b[1] - q[1]) < s.rad + o.rad + 0.4)) { ram(s, o, b); break; } } }
+  if (s.boosting) { const b = s.circles()[0]; for (const o of ships) { if (!foeOk(s, o) || o.board || s.ramCd[o.id] > time) continue; if (rs && s.v - o.v * Math.cos(o.h - s.h) < RAM_DV) continue;   /* a race: only a real charge counts, not a nudge in the pack */ if (o.circles().some((q) => Math.hypot(b[0] - q[0], b[1] - q[1]) < s.rad + o.rad + 0.4)) { ram(s, o, b); break; } } }
   s.x = clamp(s.x, -world.aw, world.aw); s.z = clamp(s.z, -world.az, world.az);
 }
 function spawnPoint(id) {
@@ -2423,8 +2457,37 @@ function updateItemLabels() {
     it.lab.style.transform = `translate(${x | 0}px, ${y | 0}px) translate(-50%, -100%)`;
   }
 }
+// the ram mark: a ring round the ship ahead that your bow would hit. Yellow = boost (Q) now to ram it,
+// red = boosting and fast enough, it will be a ram; grey = boosting but not faster than it by enough
+const ramMat = new THREE.MeshBasicMaterial({ color: '#ffd23a', transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide });
+const ramMk = new THREE.Mesh(new THREE.RingGeometry(0.86, 1, 40), ramMat); ramMk.rotation.x = -Math.PI / 2; ramMk.visible = false; ramMk.renderOrder = 21; scene.add(ramMk);
+function ramTarget(s) {
+  let best = null, bd = RAM_SEE; const f = s.fwd(), rs = raceOn();
+  for (const o of ships) {
+    if (!foeOk(s, o) || o.board || s.ramCd[o.id] > time || (rs && passes(s, o))) continue;
+    const dx = o.x - s.x, dz = o.z - s.z, fd = dx * f.x + dz * f.z, lat = Math.abs(dx * f.z - dz * f.x);
+    if (fd < s.half * 0.4 || fd > bd || lat > s.rad + o.rad + 1.2) continue;
+    best = o; bd = fd;
+  }
+  return best;
+}
+function updateRamMark() {
+  const el = $('ramtip'), s = me;
+  const ok = s && s.alive && phase === 'play' && holdT <= 0 && modeOf().boost && !NO_BOOST && !s.board && !raceDone(s) && (s.boosting || s.bst >= BOOST.min);
+  const o = ok ? ramTarget(s) : null;
+  ramMk.visible = !!o; el.style.display = o ? 'block' : 'none'; if (!o) return;
+  const fast = !raceOn() || s.v - o.v * Math.cos(o.h - s.h) >= RAM_DV, st = !s.boosting ? 'ready' : fast ? 'hot' : 'slow';
+  ramMat.color.set(st === 'hot' ? '#ff4a2a' : st === 'slow' ? '#b8c0c8' : '#ffd23a');
+  ramMat.opacity = st === 'hot' ? 0.65 + 0.3 * Math.sin(time * 18) : 0.8;
+  ramMk.scale.setScalar((o.half + 1.6) * (st === 'ready' ? 1 + 0.06 * Math.sin(time * 6) : 1)); ramMk.position.set(o.x, 0.4, o.z);
+  const t = st === 'hot' ? '体当たり！' : st === 'slow' ? '速さが足りない' : '全開(Q)で体当たり';
+  if (el.textContent !== t) el.textContent = t;
+  if (el.className !== st) el.className = st;
+  tmpV.set(o.x, 1, o.z).project(camera);
+  el.style.transform = `translate(${((tmpV.x + 1) / 2 * innerWidth) | 0}px, ${((1 - tmpV.y) / 2 * innerHeight) | 0}px) translate(-50%, 20%)`;
+}
 function updateLabels() {
-  updateItemLabels(); updateBounty();
+  updateItemLabels(); updateBounty(); updateRamMark();
   for (const s of ships) {
     const show = phase !== 'menu' && s.alive;
     s.label.style.display = show ? 'block' : 'none'; if (!show) continue;
@@ -2589,22 +2652,22 @@ function raceHud(dt) {
   const s = me, rk = raceRank(), NG = course.gates.length, rc = rcOf(s.id);
   setText($('timer'), fmtT(phase === 'end' && rc.f != null ? rc.f : matchT));
   const pl = rk.indexOf(s.id) + 1, rp = $('racepos'); setHidden(rp, false);
-  const toGo = (RACE_LAPS * NG + 1 - raceProg(s.id)) * course.len / NG, last = rc.f == null && toGo < course.len;
-  const t = rc.f != null ? pl + '着 ゴール' : pl + '位　LAP ' + raceLap(rc) + '/' + RACE_LAPS + (last ? '　ゴールまで ' + Math.max(0, Math.round(toGo / 10) * 10) + 'm' : '') + (s.cu > 1.02 ? '　追い潮+' + Math.round((s.cu - 1) * 100) + '%' : ''); setText(rp, t);
+  const toGo = (LAPS() * NG + 1 - raceProg(s.id)) * course.len / NG, last = rc.f == null && toGo < course.len;
+  const t = rc.f != null ? pl + '着 ゴール' : pl + '位　LAP ' + raceLap(rc) + '/' + LAPS() + (last ? '　ゴールまで ' + Math.max(0, Math.round(toGo / 10) * 10) + 'm' : '') + (s.cu > 1.02 ? '　追い潮+' + Math.round((s.cu - 1) * 100) + '%' : ''); setText(rp, t);
   const th = $('tidehud'), near = GIM.tideMouth && rc.f == null && s.alive && Math.hypot(GIM.tideMouth.x - s.x, GIM.tideMouth.z - s.z) < 110;
   setHidden(th, !near);
   if (near) { const sg = tideSignal(), n = Math.ceil(sg.left); const nm = course.tide.lock ? '水門の近道' : '砂州の近道'; setText(th, sg.go ? nm + '　● 通れる　あと' + n + '秒' : nm + '　● 閉じている　あと' + n + '秒で開く'); th.classList.toggle('go', sg.go); }
   const key = rk.map((id) => id + ':' + (meta[id].rc ? (meta[id].rc.f != null ? 'f' : raceLap(meta[id].rc)) : 1)).join() + s.id;
   if (key !== raceKey) {
     raceKey = key; const sb = $('board'); sb.textContent = '';
-    rk.forEach((id, i) => { const m = meta[id], r = m.rc || { c: 0, f: null }, row = document.createElement('div'); const a = document.createElement('b'); a.className = 'rk num'; a.textContent = i + 1; const dot = document.createElement('i'); dot.className = 'dot'; dot.style.background = CREWS[m.crew].css; const n = document.createElement('span'); n.textContent = m.name; n.style.color = CREWS[m.crew].css; const k = document.createElement('b'); k.className = 'num'; k.textContent = r.f != null ? 'GOAL' : raceLap(r) + '/' + RACE_LAPS; row.append(a, dot, n, k); if (id === s.id) row.className = 'you'; sb.appendChild(row); });
+    rk.forEach((id, i) => { const m = meta[id], r = m.rc || { c: 0, f: null }, row = document.createElement('div'); const a = document.createElement('b'); a.className = 'rk num'; a.textContent = i + 1; const dot = document.createElement('i'); dot.className = 'dot'; dot.style.background = CREWS[m.crew].css; const n = document.createElement('span'); n.textContent = m.name; n.style.color = CREWS[m.crew].css; const k = document.createElement('b'); k.className = 'num'; k.textContent = r.f != null ? 'GOAL' : raceLap(r) + '/' + LAPS(); row.append(a, dot, n, k); if (id === s.id) row.className = 'you'; sb.appendChild(row); });
   }
   for (const id of rk) { const r = meta[id].rc; if (r && r.f != null && !raceSeen[id]) { raceSeen[id] = 1; if (id !== s.id) feed(meta[id].name + ' が ' + (rk.indexOf(id) + 1) + '着でゴール！'); } }
   // the next gate glows, and an arrow on the water points to it
   const on = phase === 'play' && s.alive && rc.f == null, g = course.gates[rc.c % NG];
   gateBeam.forEach((m, i) => { m.visible = on; if (on) { const p = gatePosts(g)[i]; m.position.set(p[0], 8, p[1]); } });
   beamMat.opacity = 0.42 + 0.18 * Math.sin(time * 6);
-  const fin = on && rc.c === RACE_LAPS * NG; beamMat.color.set(fin ? (Math.sin(time * 10) > 0 ? '#ffffff' : '#222228') : '#ffe066'); raceArrow.material.color.set(fin ? '#ffffff' : '#ffd23a');
+  const fin = on && rc.c === LAPS() * NG; beamMat.color.set(fin ? (Math.sin(time * 10) > 0 ? '#ffffff' : '#222228') : '#ffe066'); raceArrow.material.color.set(fin ? '#ffffff' : '#ffd23a');
   const dx = g.x - s.x, dz = g.z - s.z, dd = Math.hypot(dx, dz);
   raceArrow.visible = on && dd > 10;
   if (raceArrow.visible) { const r = s.half + 4.5; raceArrow.position.set(s.x + dx / dd * r, 0.2, s.z + dz / dd * r); raceArrow.rotation.set(-Math.PI / 2, Math.atan2(-dx, -dz), 0); }
@@ -2860,7 +2923,7 @@ function raceResults(rk) {
     const row = document.createElement('div'); row.className = 'rin' + (me && id === me.id ? ' you' : ''); row.style.animationDelay = (i * 0.12) + 's';
     const a = document.createElement('b'); a.className = 'num rk'; a.textContent = i + 1; if (i === 0 && f >= 0) a.innerHTML = pixArt(CROWN, CROWN_PAL);
     const n = document.createElement('span'); n.textContent = m.name + '　' + TYPES[m.type].name; n.style.color = CREWS[m.crew].css;
-    const b = document.createElement('b'); b.className = 'num'; b.textContent = f >= 0 ? fmtT(f) : '--'; if (f < 0) { const dd = document.createElement('small'); dd.className = 'dth'; dd.textContent = Math.min(RACE_LAPS, Math.max(0, Math.floor(((c || 1) - 1) / NG))) + '/' + RACE_LAPS + '周'; b.append(dd); }
+    const b = document.createElement('b'); b.className = 'num'; b.textContent = f >= 0 ? fmtT(f) : '--'; if (f < 0) { const dd = document.createElement('small'); dd.className = 'dth'; dd.textContent = Math.min(LAPS(), Math.max(0, Math.floor(((c || 1) - 1) / NG))) + '/' + LAPS() + '周'; b.append(dd); }
     row.append(a, n, b); list.appendChild(row);
   });
   const i = me ? (rk || []).findIndex((r) => r[0] === me.id) : -1, fin = i >= 0 && rk[i][1] >= 0;
@@ -2953,7 +3016,7 @@ function renderLobby(others) {
   if (isHost) setLobbyNote(waiting ? '全員の準備完了を待っています（あと' + waiting + '人）' : '');
   setHidden($('lobby-host'), !isHost); setHidden($('lobby-guest'), isHost); setHidden($('b-sail'), !isHost); setHidden($('b-ready'), isHost);
   setText($('lobby-size'), ts ? ts + '対' + ts : (humans + cpus) + ' SHIPS');
-  if (!isHost) { setText($('b-ready'), myReady ? '準備完了を取り消す' : '準備完了'); if ($('b-ready').classList.contains('ghost') !== myReady) $('b-ready').classList.toggle('ghost', myReady); const h = others.find((p) => p.presence && p.presence.host === 1), g = h && h.presence.g, gt = g && g.ts; setLobbyNote(!h ? 'ホスト待ち' : g && g.st !== 'lobby' ? '試合中。次の試合から参加できます' : myReady ? '準備完了！ ホストの出航を待っています' : '船を選んだら「準備完了」を押してね');  setText($('lobby-rule'), 'モード：' + (MODES[g && g.md] || MODES.battle).name + '　' + (g && g.md === 'race' ? 'ルール：' + RACE_LAPS + '周レース（' + (COURSES[g.ck] || COURSES[COURSE_KEYS[0]]).name + '）' : gt ? 'ルール：チーム戦 ' + gt + '対' + gt + '（チームは出航時に決まる）' : 'ルール：個人戦')); }
+  if (!isHost) { setText($('b-ready'), myReady ? '準備完了を取り消す' : '準備完了'); if ($('b-ready').classList.contains('ghost') !== myReady) $('b-ready').classList.toggle('ghost', myReady); const h = others.find((p) => p.presence && p.presence.host === 1), g = h && h.presence.g, gt = g && g.ts; setLobbyNote(!h ? 'ホスト待ち' : g && g.st !== 'lobby' ? '試合中。次の試合から参加できます' : myReady ? '準備完了！ ホストの出航を待っています' : '船を選んだら「準備完了」を押してね');  setText($('lobby-rule'), 'モード：' + (MODES[g && g.md] || MODES.battle).name + '　' + (g && g.md === 'race' ? 'ルール：' + ((COURSES[g.ck] || COURSES[COURSE_KEYS[0]]).laps || RACE_LAPS) + '周レース（' + (COURSES[g.ck] || COURSES[COURSE_KEYS[0]]).name + '）' : gt ? 'ルール：チーム戦 ' + gt + '対' + gt + '（チームは出航時に決まる）' : 'ルール：個人戦')); }
 }
 // CPUs in an online match: free-for-all up to 3; a team battle fills every empty seat so both sides are even
 const effTeam = () => (gameMode === 'race' ? 0 : teamSize);   // a race is always every ship for itself
@@ -3088,4 +3151,4 @@ function frame() {
   renderer.setRenderTarget(null); renderer.render(postScene, postCam);
 }
 let AUTO = false, PAUSED = false, BOARD_AI = true;   // test hook: let the CPU sail the player's ship
-window.game = { traffic: TRAFFIC, mode: (m) => { gameMode = m; renderModes(); }, get course() { return course; }, get cam() { return camera; }, rc: (id) => rcOf(id), courseKey: (k) => { courseKey = k; }, race: () => (raceOn() ? raceRank().map((id) => [id, Object.assign({}, meta[id].rc)]) : null), noBoost: (v) => { NO_BOOST = v; }, stats: () => SIM, ram: (o) => { if (o.r != null) RAM_R = o.r; if (o.k != null) RAM_K = o.k; if (o.y != null) RAM_Y = o.y; }, latComp: (v) => { LAT_COMP = v; }, ballFF: (v) => { BALL_FF = v; }, get balls() { return [...P.balls.items, ...P.gballs.items]; }, linkDelay, team: (n) => { teamSize = n; }, teamScores, get teamWin() { return teamWin; }, hold: (v) => { START_HOLD = v; }, give: (t, s = me) => { if (AMMO[t] || BUFFS[t]) applyItem(s, t); }, music: musicState, setBoardAI: (v) => { BOARD_AI = v; }, setHitHook: (f) => { HIT_HOOK = f; }, get world() { return world; }, tune: (o) => { if (o.w != null) HULL_W = o.w; if (o.k != null) FLOOD_K = o.k; if (o.d != null) FLOOD_DMG = o.d; if (o.bf != null) BOARD_FLOOD = o.bf; if (o.cd != null) CALM_DELAY = o.cd; if (o.sr != null) SAFE_R = o.sr; }, bounty: () => { const b = bountyNow(); return b.length ? b : null; }, pause: (v) => { PAUSED = v; }, get battles() { return [...battles.values()].map((b) => ({ t: b.t, done: b.done, line: b.line, sol: Object.values(SOL).reduce((a, v) => a + v.body.items.length, 0) })); }, startCustom: (types, tms) => { mode = 'solo'; isHost = true; net = null; roster = types.map((t, i) => ({ i: i ? 'cpu' + i : 'you', nm: i ? 'CPU' + i : 'あなた', tp: t, c: tms ? (tms[i] ? 0 : 1) : i, o: i ? '' : 'local', tm: tms ? tms[i] : undefined })); startMatch((Math.random() * 1e9) | 0); me = byId('you'); for (const s of ships) { s.own = true; s.cpu = s !== me; } }, setAuto: (v) => { AUTO = v; }, pump: (n) => { for (let i = 0; i < n; i++) { if (net) consume(); update(STEP); if (net && i % 4 === 0) publish(); } }, hostStart: () => hostStart(), enterRoom, get net() { return net; }, get ships() { return ships; }, get me() { return me; }, step: (n) => { for (let i = 0; i < n; i++) update(STEP); }, fire, touch, keys, get state() { return { phase, mode, matchT, ev, items: items.length, n: ships.length, aw: world.aw }; }, startSolo, setEvent: (t) => { ev = { i: ++evSeq, t, x: 0, z: 0, s: matchT, d: t === 'navy' ? 45 : 20, w: 0.5, k: [] }; nextEvT = matchT + 999; if (t === 'navy') spawnNavy(); }, scores, renderer };
+window.game = { traffic: TRAFFIC, mode: (m) => { gameMode = m; renderModes(); }, get course() { return course; }, get cam() { return camera; }, rc: (id) => rcOf(id), courseKey: (k) => { courseKey = k; }, race: () => (raceOn() ? raceRank().map((id) => [id, Object.assign({}, meta[id].rc)]) : null), noBoost: (v) => { NO_BOOST = v; }, stats: () => SIM, ram: (o) => { if (o.dv != null) RAM_DV = o.dv; if (o.r != null) RAM_R = o.r; if (o.k != null) RAM_K = o.k; if (o.y != null) RAM_Y = o.y; }, latComp: (v) => { LAT_COMP = v; }, ballFF: (v) => { BALL_FF = v; }, get balls() { return [...P.balls.items, ...P.gballs.items]; }, linkDelay, team: (n) => { teamSize = n; }, teamScores, get teamWin() { return teamWin; }, hold: (v) => { START_HOLD = v; }, give: (t, s = me) => { if (AMMO[t] || BUFFS[t]) applyItem(s, t); }, music: musicState, setBoardAI: (v) => { BOARD_AI = v; }, setHitHook: (f) => { HIT_HOOK = f; }, get world() { return world; }, tune: (o) => { if (o.w != null) HULL_W = o.w; if (o.k != null) FLOOD_K = o.k; if (o.d != null) FLOOD_DMG = o.d; if (o.bf != null) BOARD_FLOOD = o.bf; if (o.cd != null) CALM_DELAY = o.cd; if (o.sr != null) SAFE_R = o.sr; }, bounty: () => { const b = bountyNow(); return b.length ? b : null; }, pause: (v) => { PAUSED = v; }, get battles() { return [...battles.values()].map((b) => ({ t: b.t, done: b.done, line: b.line, sol: Object.values(SOL).reduce((a, v) => a + v.body.items.length, 0) })); }, startCustom: (types, tms) => { mode = 'solo'; isHost = true; net = null; roster = types.map((t, i) => ({ i: i ? 'cpu' + i : 'you', nm: i ? 'CPU' + i : 'あなた', tp: t, c: tms ? (tms[i] ? 0 : 1) : i, o: i ? '' : 'local', tm: tms ? tms[i] : undefined })); startMatch((Math.random() * 1e9) | 0); me = byId('you'); for (const s of ships) { s.own = true; s.cpu = s !== me; } }, setAuto: (v) => { AUTO = v; }, pump: (n) => { for (let i = 0; i < n; i++) { if (net) consume(); update(STEP); if (net && i % 4 === 0) publish(); } }, hostStart: () => hostStart(), enterRoom, get net() { return net; }, get ships() { return ships; }, get me() { return me; }, step: (n) => { for (let i = 0; i < n; i++) update(STEP); }, fire, touch, keys, get state() { return { phase, mode, matchT, ev, items: items.length, n: ships.length, aw: world.aw }; }, startSolo, setEvent: (t) => { ev = { i: ++evSeq, t, x: 0, z: 0, s: matchT, d: t === 'navy' ? 45 : 20, w: 0.5, k: [] }; nextEvT = matchT + 999; if (t === 'navy') spawnNavy(); }, scores, renderer };

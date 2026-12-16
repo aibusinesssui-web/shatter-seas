@@ -57,19 +57,22 @@ export const COURSES = {
     vortex: [-180, 82, 18, -1], winds: [{ a: 0, b: 3, side: 1 }, { a: 23, b: 25, side: -1 }],
     wreck: { a: 15, b: 16 }, tide: { br: 1, at: [0.3, 0.7], cycle: 12, open: 5.5, shift: 5 }
   },
-  // the figure of eight: two loops round two atolls, the channel crossing itself in the middle (traffic comes across)
+  // the figure of eight: a short loop round a small atoll in the east and a long one in the west, the channel
+  // crossing itself between them. The short loop takes only about 11 s, so the ships that come back out of it
+  // cut across the ones just behind going in: the crossing is busy every lap.
   eight: {
-    name: '8の字の環礁', aw: 222, az: 120, cam: 1.15, tk: { ghost: 1.012 },
+    name: '8の字の環礁', aw: 178, az: 112, cam: 1.15, laps: 3, tk: { ghost: 1.02, sloop: 1.02, galleon: 0.99 },
     path: [
-      [110, -84, 16, 1], [170, -64, 14], [200, 0, 14], [170, 64, 14], [110, 86, 14, 1], [50, 56, 13], [0, 0, 15], [-50, -56, 13],
-      [-110, -86, 14, 1], [-170, -64, 14], [-200, 0, 14], [-170, 64, 14], [-110, 86, 14, 1], [-50, 56, 13], [0, 0, 15], [50, -56, 13]
+      [-60, 86, 15, 1], [-16, 72, 14], [26, 50, 13], [54, 15, 14], [80, 0, 22],
+      [100, -19, 14], [120, -33, 13], [142, -30, 13], [156, -7, 13, 1], [149, 19, 13], [126, 33, 13], [101, 20, 14],
+      [80, 0, 22], [54, -15, 14], [16, -46, 13, 1], [-22, -82, 14], [-62, -62, 13], [-98, -84, 14], [-142, -68, 14],
+      [-162, -20, 14, 1], [-148, 34, 14], [-110, 78, 14]
     ],
-    branches: [{ path: [[150, -34], [126, -4], [124, 34], [136, 64]], hw: 6.5, from: 1, to: 4, kind: 'gap' }],   // a cleft through the east atoll
-    hazards: [[0, 0, 2.4], [125, 16, 1.7], [-120, -80, 2.2], [150, 76, 2.2]],
-    isles: [[150, 4, 18], [86, -6, 18], [-112, 0, 34]], scatter: 16,
-    boxes: [[0, 0.55], [4, 0.6], [8, 0.55], [12, 0.6]], bboxes: [[0, 0.5]],
-    winds: [{ a: 15, b: 1, side: 1 }, { a: 7, b: 9, side: -1 }],
-    wreck: { a: 10, b: 11 }, cross: [0, 0]
+    hazards: [[80, 0, 2.4], [104, 0, 3.5], [56, 0, 3.5], [-62, -62, 1.8], [-100, 84, 1.8]],   // a rock in the crossing, reef wedges between the arms
+    isles: [[127, 0, 10], [-78, 2, 32], [24, 0, 11]], scatter: 14,
+    boxes: [[1, 0.5], [6, 0.5], [14, 0.55], [18, 0.5], [20, 0.5]],
+    winds: [{ a: 0, b: 2, side: 1 }, { a: 13, b: 15, side: -1 }],
+    wreck: { a: 19, b: 20 }, cross: [80, 0]
   },
   // the volcano bay: round a smoking volcano; when it erupts, burning rocks rain on the strait that hugs its shore.
   // In the north-west a geyser throws a ship over the reef bar of a shortcut, but only while it is blowing.
@@ -209,7 +212,7 @@ export function genCourse(c0, wide = 1) {
   out.alts = (c.branches || []).map((b, i) => ({ kind: b.kind || 'gap', from: b.from, to: b.to, pts: b.path.map(([x, z]) => ({ x, z })), hw: b.hw, i })).filter((a) => a.from != null);
   // currents: the middle of the channel (a share w of its half width) flows along it between two points of the line
   out.currents = (c.currents || []).map((w) => { const pts = []; for (let i = w.a; ; i = (i + 1) % n) { pts.push(P[i]); if (i === w.b) break; } return { pts, w: w.w }; });
-  out.hulks = hulks; out.cross = c.cross || null; out.lighthouse = c.lighthouse ? { x: c.lighthouse[0], z: c.lighthouse[1] } : null; out.fogged = !!c.fogged;
+  out.hulks = hulks; out.cross = c.cross || null; out.laps = c.laps || RACE_LAPS; out.lighthouse = c.lighthouse ? { x: c.lighthouse[0], z: c.lighthouse[1] } : null; out.fogged = !!c.fogged;
   if (c.vortex) out.vortex = { x: c.vortex[0], z: c.vortex[1], r: c.vortex[2], dir: c.vortex[3] || 1 };   // dir: the way the water turns (+1 / -1)
   // wind lanes: one side of the channel between two points of the main line, blowing along it
   out.winds = (c.winds || []).map((w) => { const pts = []; for (let i = w.a; ; i = (i + 1) % n) { pts.push(P[i]); if (i === w.b) break; } return { pts, side: w.side }; });
