@@ -140,6 +140,14 @@
   .menu button .mi svg { width: 30px; height: 30px; }
   .menu button .lb { flex: 1; text-align: center; margin-right: 38px; }
   .lvsel, .tmsel, .csel { display: inline-flex; gap: 0; } .csel { flex-wrap: wrap; max-width: 420px; } .lvsel button, .tmsel button, .csel button { min-height: 34px; padding: 2px 10px; font-size: 13px; white-space: nowrap; background: rgba(5,16,28,.65); color: var(--dim); box-shadow: inset 0 0 0 2px #3d5f80; clip-path: none; }
+  .row.crow { flex-direction: column; gap: 4px; } .row.crow > span:first-child { align-self: flex-start; color: var(--dim); font-size: 13px; }
+  .csel { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; max-width: 460px; width: 100%; }
+  .csel button.ccard { display: flex; flex-direction: column; align-items: stretch; gap: 1px; padding: 4px 4px 5px; min-height: 0; white-space: normal; line-height: 1.15; text-align: left; }
+  .ccard canvas { width: 100%; height: auto; aspect-ratio: 16 / 9; image-rendering: pixelated; border-radius: 2px; margin-bottom: 2px; }
+  .ccard b { font-size: 13px; font-weight: 700; color: var(--ink, #e9e2cf); } .ccard small { font-size: 10.5px; opacity: .8; }
+  .csel button.ccard.on { box-shadow: inset 0 0 0 3px #ffe08a, 0 0 0 1px #c99a2a; background: rgba(40,32,12,.85); color: #ffe9b0; } .csel button.ccard.on b { color: #ffe08a; }
+  @media (max-width: 420px) { .ccard small { display: none; } .ccard b { font-size: 11.5px; } }
+  @media (max-height: 520px) { .csel { grid-template-columns: repeat(5, minmax(0, 1fr)); max-width: 600px; gap: 4px; } .ccard small { display: none; } .ccard b { font-size: 11px; } }
   .lvsel button.on, .tmsel button.on, .csel button.on { background: linear-gradient(180deg, #ffe08a, var(--brass) 55%, #c99a2a); color: #1a1208; box-shadow: inset 0 -3px 0 var(--brass2); }
   #banner.big { font-size: clamp(56px, 20vh, 150px); top: 30%; color: #fff0b8; letter-spacing: .2em; }
   #confetti { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 4; }
@@ -358,7 +366,7 @@
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js" } }
 </script>
-<script type="module" src="js/main.js?v=202612170700"></script>
+<script type="module" src="js/main.js?v=202612170900"></script>
 <script>
   setTimeout(function () { if (!window.__started) { var e = document.getElementById('err'); e.style.display = 'flex'; e.textContent = '3D描画を開始できませんでした。通信状態を確かめて、もう一度開いてください。'; } }, 15000);
 </script>

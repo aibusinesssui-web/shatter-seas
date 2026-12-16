@@ -126,7 +126,7 @@ export const COURSES = {
   // the coral maze: the main channel winds in and out round coral heads; three side ways cut straight across it
   // (two narrow clefts, the north one strewn with coral heads, and a sandbar open only at low tide)
   coral: {
-    name: '珊瑚の迷路', aw: 214, az: 146, cam: 1.15, tk: {},
+    name: '珊瑚の迷路', aw: 214, az: 146, cam: 1.15, tk: {}, reef: true,
     path: [
       [-124, 117, 15, 1], [-84, 118, 14], [-34, 76, 14], [18, 120, 14], [120, 110, 14, 1], [170, 70, 14], [205, 10, 14], [170, -50, 14],
       [120, -96, 14, 1], [62, -112, 14], [8, -70, 14], [-46, -114, 14], [-112, -104, 14, 1], [-168, -76, 14], [-192, -16, 14], [-184, 62, 14], [-166, 106, 14]
@@ -140,7 +140,9 @@ export const COURSES = {
     hazards: [[8, -128, 1.6], [-30, 70, 1.8], [195, 10, 1.8], [-185, 20, 1.8]],
     isles: [[-30, 0, 40], [100, 10, 34], [-120, 4, 30], [10, 104, 12], [8, -86, 12], [196, 10, 6]], scatter: 16,
     boxes: [[0, 0.5], [4, 0.5], [8, 0.5], [12, 0.5], [14, 0.5]], bboxes: [[0, 0.5], [2, 0.5]],
-    winds: [{ a: 12, b: 15, side: 1 }]
+    winds: [{ a: 12, b: 15, side: 1 }],
+    currents: [{ a: 3, b: 4, w: 0.55 }, { a: 9, b: 10, w: 0.5 }],   // the reef's tidal streams
+    shoals: [[-34, 87, 9], [8, -81, 9], [192, 10, 9], [-180, -18, 8], [150, 84, 7], [140, -78, 7]]   // sand and coral on the insides of the bends
   },
   // the kraken's lair: round its dark lagoon, tentacles burst out of the channel on a fixed beat (a red ring bubbles
   // first), stand there blocking the way, then slam down across it
@@ -248,7 +250,7 @@ export function genCourse(c0, wide = 1) {
   out.alts = (c.branches || []).map((b, i) => ({ kind: b.kind || 'gap', from: b.from, to: b.to, pts: b.path.map(([x, z]) => ({ x, z })), hw: b.hw, i })).filter((a) => a.from != null);
   // currents: the middle of the channel (a share w of its half width) flows along it between two points of the line
   out.currents = (c.currents || []).map((w) => { const pts = []; for (let i = w.a; ; i = (i + 1) % n) { pts.push(P[i]); if (i === w.b) break; } return { pts, w: w.w }; });
-  out.hulks = hulks; out.cross = c.cross || null; out.laps = c.laps || RACE_LAPS; out.krak = c.krak ? { cycle: c.krak.cycle, warn: c.krak.warn, up: c.krak.up, spots: c.krak.spots.map(([x, z, o]) => ({ x, z, o })) } : null; out.lighthouse = c.lighthouse ? { x: c.lighthouse[0], z: c.lighthouse[1] } : null; out.fogged = !!c.fogged;
+  out.hulks = hulks; out.cross = c.cross || null; out.laps = c.laps || RACE_LAPS; out.reef = !!c.reef; out.shoals = (c.shoals || []).map(([x, z, r]) => ({ x, z, r })); out.krak = c.krak ? { cycle: c.krak.cycle, warn: c.krak.warn, up: c.krak.up, spots: c.krak.spots.map(([x, z, o]) => ({ x, z, o })) } : null; out.lighthouse = c.lighthouse ? { x: c.lighthouse[0], z: c.lighthouse[1] } : null; out.fogged = !!c.fogged;
   if (c.vortex) out.vortex = { x: c.vortex[0], z: c.vortex[1], r: c.vortex[2], dir: c.vortex[3] || 1 };   // dir: the way the water turns (+1 / -1)
   // wind lanes: one side of the channel between two points of the main line, blowing along it
   out.winds = (c.winds || []).map((w) => { const pts = []; for (let i = w.a; ; i = (i + 1) % n) { pts.push(P[i]); if (i === w.b) break; } return { pts, side: w.side }; });

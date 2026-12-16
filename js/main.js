@@ -4,11 +4,11 @@
 // with the same seeds, so a ship breaks the same way everywhere. Each device sails its own ship(s); the room's
 // creator (the host) also runs the CPUs, the clock, the map seed, the floating buffs and the sea's threats.
 import * as THREE from 'three';
-import { Grid, hash3, rng, meshGrid } from './voxel.js?v=202612170700';
-import { TYPES, TYPE_KEYS, buildShip, SHIP_HEX, WORLD_HEX, CREWS, GLOW_IDS, buildIsland, buildRock, buildTentacle, buildBarrel, buildCrate, VI } from './designs.js?v=202612170700';
-import { sfx, unlockAudio, startMusic, setMusic, musicIsOn, setMood, musicState, setTrack } from './audio.js?v=202612170700';
-import { Net, getRoom, PeerNet, RelayNet, peerSupported, RECONNECT_T } from './net.js?v=202612170700';
-import { COURSES, COURSE_KEYS, genCourse, RACE_LAPS } from './race.js?v=202612170700';
+import { Grid, hash3, rng, meshGrid } from './voxel.js?v=202612170900';
+import { TYPES, TYPE_KEYS, buildShip, SHIP_HEX, WORLD_HEX, CREWS, GLOW_IDS, buildIsland, buildRock, buildTentacle, buildBarrel, buildCrate, VI } from './designs.js?v=202612170900';
+import { sfx, unlockAudio, startMusic, setMusic, musicIsOn, setMood, musicState, setTrack } from './audio.js?v=202612170900';
+import { Net, getRoom, PeerNet, RelayNet, peerSupported, RECONNECT_T } from './net.js?v=202612170900';
+import { COURSES, COURSE_KEYS, genCourse, RACE_LAPS } from './race.js?v=202612170900';
 window.__started = true;
 
 // ------------------------------------------------------------------ tuning
@@ -109,11 +109,13 @@ const colorRT = new THREE.WebGLRenderTarget(2, 2, { type: THREE.HalfFloatType, m
 const normalRT = new THREE.WebGLRenderTarget(2, 2, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter });
 const normalMat = new THREE.MeshNormalMaterial();
 const post = new THREE.ShaderMaterial({
-  uniforms: { tColor: { value: colorRT.texture }, tDepth: { value: colorRT.depthTexture }, tNormal: { value: normalRT.texture }, uRes: { value: new THREE.Vector2(2, 2) }, uDepthK: { value: 200 / 0.35 }, uFlash: { value: 0 }, uStorm: { value: 0 } },
+  uniforms: { tColor: { value: colorRT.texture }, tDepth: { value: colorRT.depthTexture }, tNormal: { value: normalRT.texture }, uRes: { value: new THREE.Vector2(2, 2) }, uDepthK: { value: 200 / 0.35 }, uFlash: { value: 0 }, uStorm: { value: 0 }, uGrade: { value: new THREE.Vector4(1, 1, 1, 0) }, uMist: { value: new THREE.Vector4(1, 1, 1, 0) }, uView: { value: new THREE.Vector4(0, 0, 60, 60) }, uT: { value: 0 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
   fragmentShader: `
     varying vec2 vUv;
-    uniform sampler2D tColor; uniform sampler2D tDepth; uniform sampler2D tNormal; uniform vec2 uRes; uniform float uDepthK; uniform float uFlash; uniform float uStorm;
+    uniform sampler2D tColor; uniform sampler2D tDepth; uniform sampler2D tNormal; uniform vec2 uRes; uniform float uDepthK; uniform float uFlash; uniform float uStorm; uniform vec4 uGrade; uniform vec4 uMist; uniform vec4 uView; uniform float uT;
+    float hs(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float vn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(hs(i), hs(i + vec2(1.0, 0.0)), f.x), mix(hs(i + vec2(0.0, 1.0)), hs(i + vec2(1.0, 1.0)), f.x), f.y); }
     float D(vec2 o){ return texture2D(tDepth, vUv + o / uRes).x; }
     vec3 N(vec2 o){ return texture2D(tNormal, vUv + o / uRes).xyz * 2.0 - 1.0; }
     void main(){
@@ -130,6 +132,14 @@ const post = new THREE.ShaderMaterial({
       if (de > 0.45) c.rgb *= 0.32; else if (ne > 0.25) c.rgb = c.rgb * 1.32 + 0.025;
       float l = dot(c.rgb, vec3(0.3, 0.59, 0.11));
       c.rgb = mix(c.rgb, vec3(l) * vec3(0.8, 0.95, 1.1), uStorm * 0.4);
+      c.rgb = mix(c.rgb, c.rgb * uGrade.rgb, uGrade.w);   // the course's own light
+      if (uMist.w > 0.0) {   // banks of mist that drift over the sea (in world space, so they stay put as the camera moves)
+        vec2 w = uView.xy + vec2(vUv.x - 0.5, 0.5 - vUv.y) * uView.zw;
+        vec2 q2 = w * 0.03 + vec2(uT * 0.05, uT * 0.02);
+        float m = vn(q2) * 0.55 + vn(q2 * 2.3 - uT * 0.03) * 0.3 + vn(q2 * 5.1) * 0.15;
+        float edge = 0.25 + 0.75 * smoothstep(0.12, 0.5, length((vUv - 0.5) * vec2(1.3, 1.0)));   // thinner around your ship, thick at the edges
+        c.rgb = mix(c.rgb, uMist.rgb, smoothstep(0.38, 0.78, m) * uMist.w * edge);
+      }
       c.rgb += uFlash * vec3(0.9, 0.95, 1.0);
       vec2 q = vUv - 0.5; c.rgb *= 1.0 - dot(q, q) * 0.6;
       gl_FragColor = vec4(c.rgb, 1.0);
@@ -170,14 +180,14 @@ Object.assign(sun.shadow.camera, { left: -36, right: 36, top: 36, bottom: -36, n
 sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.03; scene.add(sun, sun.target);
 
 const MAXI = 16;
-const seaU = { uTime: { value: 0 }, uIsl: { value: Array.from({ length: MAXI }, () => new THREE.Vector4(9999, 9999, 0, 0)) }, uNI: { value: 0 }, uBox: { value: new THREE.Vector2(50, 34) }, uWhirl: { value: new THREE.Vector4(0, 0, 1, 0) }, uStorm: { value: 0 }, uSh: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uShB: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uNS: { value: 0 } };
+const seaU = { uTime: { value: 0 }, uIsl: { value: Array.from({ length: MAXI }, () => new THREE.Vector4(9999, 9999, 0, 0)) }, uNI: { value: 0 }, uBox: { value: new THREE.Vector2(50, 34) }, uWhirl: { value: new THREE.Vector4(0, 0, 1, 0) }, uStorm: { value: 0 }, uSh: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uShB: { value: Array.from({ length: 8 }, () => new THREE.Vector4()) }, uReef: { value: 0 }, uShoal: { value: Array.from({ length: 8 }, () => new THREE.Vector4(9999, 9999, 1, 0)) }, uNSh: { value: 0 }, uTint: { value: new THREE.Vector4(0, 0, 0, 0) }, uNS: { value: 0 } };
 const seaMat = new THREE.MeshLambertMaterial({ color: '#ffffff' });
 seaMat.onBeforeCompile = (sh) => {
   Object.assign(sh.uniforms, seaU);
   sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;')
     .replace('#include <project_vertex>', '#include <project_vertex>\nvW = (modelMatrix * vec4(transformed, 1.0)).xyz;');
   sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
-      varying vec3 vW; uniform float uTime; uniform vec4 uIsl[${MAXI}]; uniform int uNI; uniform vec2 uBox; uniform vec4 uWhirl; uniform float uStorm; uniform vec4 uSh[8]; uniform vec4 uShB[8]; uniform int uNS;`)
+      varying vec3 vW; uniform float uTime; uniform vec4 uIsl[${MAXI}]; uniform int uNI; uniform vec2 uBox; uniform vec4 uWhirl; uniform float uStorm; uniform vec4 uSh[8]; uniform vec4 uShB[8]; uniform int uNS; uniform float uReef; uniform vec4 uTint; uniform vec4 uShoal[8]; uniform int uNSh;`)
     .replace('#include <color_fragment>', `#include <color_fragment>
       vec2 p = floor(vW.xz * 5.0) / 5.0;
       float sp = 1.0 + uStorm * 0.8, t = uTime;
@@ -186,6 +196,18 @@ seaMat.onBeforeCompile = (sh) => {
       float w3 = sin((p.x + p.y) * 1.3 + t * 1.1 * sp);
       float h = w1 * 0.5 + w2 * 0.35 + w3 * 0.15;
       vec3 col = h < -0.25 ? vec3(0.012, 0.075, 0.175) : h < 0.3 ? vec3(0.02, 0.12, 0.25) : vec3(0.035, 0.175, 0.32);
+      col = mix(col, h < -0.25 ? vec3(0.02, 0.22, 0.30) : h < 0.3 ? vec3(0.03, 0.31, 0.38) : vec3(0.06, 0.42, 0.46), uReef);   // a reef: clear shallow water
+      col = mix(col, uTint.rgb * (0.75 + h * 0.3), uTint.w);   // the course's water: muddy river, red volcanic, dark lair...
+      for (int i = 0; i < 8; i++) {   // shoals: sand and coral just under the surface
+        if (i >= uNSh) break;
+        float d = length(p - uShoal[i].xy) / uShoal[i].z;
+        if (d < 1.0) {
+          float n = fract(sin(dot(floor(p * 1.25), vec2(12.9898, 78.233))) * 43758.5453);
+          col = mix(col, mix(vec3(0.40, 0.70, 0.64), vec3(0.62, 0.84, 0.74), n), smoothstep(1.0, 0.78, d) * 0.85);
+          if (n > 0.86 && d < 0.92) col = n > 0.95 ? vec3(1.0, 0.48, 0.55) : n > 0.91 ? vec3(1.0, 0.72, 0.35) : vec3(0.78, 0.52, 1.0);
+          if (d > 0.93) col = vec3(0.85, 0.96, 0.95);
+        }
+      }
       float cr = sin(p.x * 3.1 + p.y * 1.7 + t * 1.6 * sp) * sin(p.y * 2.3 - t * 1.2 * sp + p.x * 0.4);
       if (h > 0.55 && cr > 0.6 - uStorm * 0.1) col = mix(vec3(0.42, 0.66, 0.8), vec3(0.8, 0.88, 0.92), uStorm);
       for (int i = 0; i < ${MAXI}; i++) {
@@ -241,7 +263,7 @@ function shadeIsles(force) {   // the sea shader draws shallows and surf for at 
 }
 function buildWorld(seed, n) {
   for (const m of world.meshes) { scene.remove(m); if (m.userData.dispose) m.geometry.dispose(); }
-  world.meshes = []; world.seed = seed; course = null;
+  world.meshes = []; world.seed = seed; course = null; seaU.uReef.value = 0; seaU.uNSh.value = 0; setTheme(null);
   const r = rng(seed), k = Math.sqrt(Math.max(2, n) / 2);
   world.aw = Math.round(46 * k); world.az = Math.round(30 * k);
   world.spawns = [];
@@ -265,6 +287,7 @@ function buildWorld(seed, n) {
   world.isles = isles.slice(0, MAXI);
   meshIsles();
 }
+const CORAL_COLS = ['#ff8a9a', '#ffb070', '#d6a0ff', '#ff70b0', '#ffe080', '#8ff0d8', '#ff9a6a'].map((h) => new THREE.Color(h).multiplyScalar(1.5));   // the coral reef's walls, tinted (the rock voxels are grey)
 function meshIsles() {
   if (!rockGeos.length) for (let i = 0; i < 3; i++) { const g = buildRock(101 + i * 7); rockGeos.push(meshGrid(g, worldColor, VI, g.sx / 2, 1.5, g.sz / 2).geo); }
   // reef walls (hundreds of rocks): one instanced mesh per rock shape
@@ -272,7 +295,7 @@ function meshIsles() {
   for (let v = 0; v < 3; v++) {
     const list = walls.filter((is) => is.seed % 3 === v); if (!list.length) continue;
     const im = new THREE.InstancedMesh(rockGeos[v], voxMat, list.length);
-    list.forEach((is, i) => { dummy.position.set(is.x, 0, is.z); dummy.rotation.set(0, is.rot, 0); dummy.scale.setScalar(is.r / 1.9); dummy.updateMatrix(); im.setMatrixAt(i, dummy.matrix); });
+    list.forEach((is, i) => { dummy.position.set(is.x, 0, is.z); dummy.rotation.set(0, is.rot, 0); dummy.scale.setScalar(is.r / 1.9); dummy.updateMatrix(); im.setMatrixAt(i, dummy.matrix); const rcs = course && (course.reef ? CORAL_COLS : theme.rock); if (rcs) im.setColorAt(i, rcs[(is.seed >> 3) % rcs.length]); });
     im.castShadow = im.receiveShadow = true; scene.add(im); world.meshes.push(im);
   }
   // a coarse grid, so collisions and the CPUs' feelers only look at the rocks nearby
@@ -286,7 +309,7 @@ function meshIsles() {
     else {   // a race course's islands are the same every time: their meshes are kept for the next race
       const key = is.r.toFixed(2) + ':' + is.seed; let geo = course ? ISLE_GEO.get(key) : null;
       if (!geo) { const b = buildIsland(is.r, is.seed); geo = meshGrid(b.g, worldColor, VI, b.ox, 2, b.oz).geo; if (course) ISLE_GEO.set(key, geo); }
-      mesh = new THREE.Mesh(geo, voxMat); mesh.userData.dispose = !course;
+      mesh = new THREE.Mesh(geo, (course && theme.isleMat) || voxMat); mesh.userData.dispose = !course;
     }
     mesh.position.set(is.x, 0, is.z); mesh.castShadow = mesh.receiveShadow = true; scene.add(mesh); world.meshes.push(mesh);
   }
@@ -344,7 +367,8 @@ const P = {
   foam: new Pool(new THREE.BoxGeometry(1, 0.02, 1), basic('#ffffff'), 700, false),
   drops: new Pool(new THREE.BoxGeometry(0.16, 0.16, 0.16), basic('#ffffff'), 500, false),
   planks: new Pool(new THREE.BoxGeometry(0.95, 0.18, 0.34), toon('#ffffff'), 300, true),
-  rain: new Pool(new THREE.BoxGeometry(0.05, 0.7, 0.05), basic('#bcd8ef'), 500, false),
+  motes: new Pool(new THREE.BoxGeometry(0.22, 0.22, 0.22), basic('#ffffff'), 450, false),
+  rain: new Pool(new THREE.BoxGeometry(0.08, 0.9, 0.08), basic('#bcd8ef'), 500, false),
   crew: new Pool(new THREE.BoxGeometry(0.28, 0.5, 0.28), toon('#ffffff'), 60, true),
 
   bridge: new Pool(new THREE.BoxGeometry(1, 0.14, 0.7), toon('#8a5d36'), 30, true)
@@ -397,6 +421,7 @@ const RAM_SEE = 18;      // 【体当たりの目印を出す前方の距離】
 const RBOX_BACK = 1.2;  // 【アイテム箱が復活するまでの秒数】
 const reeling = (o) => (o.own ? o.stun > 0 : !!(o.fl & FL.reel));
 const passes = (s, o) => reeling(s) || reeling(o) || s.passT[o.id] > time || (o.passT && o.passT[s.id] > time) || s.ramCd[o.id] > time;
+const RACE_FIX = 5, RACE_BOX_FIX = 24;   // 【レース中に船員が直す速さ（ボクセル/秒）】【宝箱を拾ったときの修理量】
 const RACE_TIME = 420, RACE_RESPAWN = 2.5, RACE_FLOOD = 0.35;   // 【浸水の速さ（レース）】 a race is lost by being knocked about, not sunk
 const RACE_ST = {   // 【最高速】【加速】【旋回】【重さ】 and one trait per hull
   brig: { top: 18.08, acc: 1.02, turn: 1.0, mass: 1.0, tag: 'バランス型', desc: 'どれも平均的。迷ったらこれ。' },
@@ -516,6 +541,7 @@ function buildCourse(key, w = 1) {
   const c = courseOf(key, w);
   for (const m of world.meshes) { scene.remove(m); if (m.userData.dispose) m.geometry.dispose(); }
   world.meshes = []; world.seed = 0; course = c; world.aw = c.aw; world.az = c.az;
+  setTheme(key); seaU.uReef.value = c.reef ? 1 : 0; seaU.uNSh.value = Math.min(8, c.shoals.length); c.shoals.slice(0, 8).forEach((h, i) => seaU.uShoal.value[i].set(h.x, h.z, h.r, 0));
   world.isles = [...c.rocks, ...c.hazards, ...c.isles].map((r, i) => ({ ...r, seed: 7001 + i * 131, rot: (i * 1.7) % 6.28 }));
   world.spawns = c.spawns;
   meshIsles();
@@ -564,8 +590,8 @@ function raceGate(s, px, pz) {   // did this own ship just sail through its next
   }
   rc.c++;
   if (rc.c > LAPS() * NG) {
-    rc.f = r2(matchT);
-    const place = Object.keys(meta).filter((id) => meta[id].rc && meta[id].rc.f != null).length;
+    rc.f = Math.round((matchT - STEP * clamp(d1 / ((d1 - d0) || 1), 0, 1)) * 1000) / 1000;   // the moment the ship crossed the line, worked out between two steps (to 1/1000 s)
+    const place = 1 + Object.keys(meta).filter((id) => id !== s.id && meta[id].rc && meta[id].rc.f != null && meta[id].rc.f <= rc.f).length;
     if (s === me) { banner(place === 1 ? 'ゴール！ 1着！' : 'ゴール！ ' + place + '着', 3); sfx.horn(); burstConfetti(place === 1 ? 40 : 18); flashT = 0.25; }
     return;
   }
@@ -605,6 +631,7 @@ function hostRace() {   // the host ends the race: everyone home, the captains h
   if (fin.length === ids.length || matchT > Math.min(...fin) + 60 || (hum.length && humF.every((v) => v != null) && matchT > Math.max(...humF) + 4)) endMatch();
 }
 const fmtT = (t) => Math.floor(t / 60) + ':' + (t % 60).toFixed(1).padStart(4, '0');
+const fmtT2 = (t) => Math.floor(t / 60) + ':' + (t % 60).toFixed(2).padStart(5, '0');   // finish times: to 1/100 s, so a photo finish shows who was ahead
 // ---- crates and race items
 function rollItem(s) {
   const rk = raceRank(), n = Math.max(2, rk.length), q = Math.max(0, rk.indexOf(s.id)) / (n - 1);
@@ -622,6 +649,7 @@ function updateBoxes(dt) {
       if (!s.alive || s.axisDist(b.x, b.z) > s.rad + 1.6) continue;
       b.back = RBOX_BACK; b.m.visible = false; sparksAt(new THREE.Vector3(b.x, 1, b.z), 14);
       if (s.own && s.ritems.length < RITEM_MAX && phase === 'play') giveRItem(s, rollItem(s));
+      if (s.own && s.lost.length && phase === 'play') { s.repairQ += RACE_BOX_FIX; s.wood++; if (s === me) toast('宝箱の木材で修理！', '#4fb3e8'); }   // every crate carries planks too
       break;
     }
   }
@@ -803,6 +831,17 @@ function updateGuide(s, rc) {
   const pts = routeWalk(s, rc, guideM.map((_, i) => GUIDE.from + i * GUIDE.step));
   guideM.forEach((m, i) => { const p = pts[i]; m.visible = !!p; if (!p) return; m.position.set(p.x, 0.3, p.z); m.rotation.y = Math.atan2(-p.ux, -p.uz); m.material.opacity = 0.35 + 0.5 * Math.max(0, Math.sin(time * 6 - i * 0.9)); });
 }
+// shoals: the keel scrapes over sand and coral and the ship slows (cutting a corner over one does not pay)
+const SHOAL = { k: 0.68 };   // 【浅瀬での最高速の倍率】
+function shoalK(s) {
+  if (!course || !course.shoals.length || s.air) return 1;
+  for (const h of course.shoals) if (Math.hypot(s.x - h.x, s.z - h.z) < h.r - 0.5) {
+    if (s.v > 4 && Math.random() < 0.3) P.foam.add({ p: new THREE.Vector3(s.x + rnd(-1.5, 1.5), 0.05, s.z + rnd(-1.5, 1.5)), v: new THREE.Vector3(rnd(-1, 1), 0, rnd(-1, 1)), t: 0, life: 0.6, s: 0.4 });
+    if (s === me && !(s.shoalT > time)) { s.shoalT = time + 6; toast('浅瀬で船底をこすった！', '#8ff0d8'); }
+    return SHOAL.k;
+  }
+  return 1;
+}
 // the kraken's lair: each tentacle keeps its own beat on the race clock (so every device sees the same):
 // a red ring and bubbles, then it bursts up (anything on the spot is thrown), stands in the way, and slams down across the channel
 const LAIR = { r: 2.6, hitR: 5.5, slamW: 2.5, spin: 0.9, size: 1.5 };   // 【立っている触手の当たりの太さ】【飛び出しで巻き込む半径】【叩きつけの幅】【よろめく秒数】【触手の大きさ】
@@ -853,6 +892,66 @@ function updateRace(dt) {
 // ---- course gimmicks: the whirlpool, wind lanes, the fort's guns, the wave, the wreck, the tide, corner boards.
 // Everything here follows from the course data, the clock and the laps sailed, so every device sees the same sea
 // without sending anything: shells fall on a fixed schedule, the tide goes out once anyone starts the second lap.
+// 【コースの雰囲気】 sea: 海の色 [r,g,b,混ぜる量], grade: 画面の色味 [r,g,b,量], mist: 流れる霧 [r,g,b,濃さ], sun/hemi: 光の色と強さ(倍率),
+// storm: スタートから降る雨の強さ, fx: 漂う粒（ash 火山灰と火の粉, spray 波しぶき, glint 月の照り返し, leaf 流れる葉, fish 魚, wisp 鬼火, bubble 泡）
+const THEME = {
+  storm: { rock: ['#8c9aac', '#7a8696'], sea: [0.05, 0.12, 0.17, 0.3], grade: [0.9, 0.96, 1.06, 0.5], sun: ['#dde8ff', 0.8], storm: 0.5, fx: 'spray' },
+  crescent: { rock: ['#7884a8', '#68749a'], sea: [0.02, 0.035, 0.12, 0.6], grade: [0.7, 0.76, 1.1, 0.8], sun: ['#c8d4ff', 0.75], hemi: ['#98a8e8', 0.9], fx: 'glint' },
+  eight: { rock: ['#e0d6bc', '#cfc4a8'], sea: [0.03, 0.3, 0.36, 0.35], grade: [1.03, 1.03, 0.98, 0.4], sun: ['#fff4d8', 1.05] },
+  volcano: { isle: '#a08070', rock: ['#4a3f3f', '#5a4a46', '#6b4038'], sea: [0.13, 0.03, 0.03, 0.5], grade: [1.08, 0.96, 0.9, 0.5], sun: ['#ffd0a0', 0.95], mist: [0.18, 0.15, 0.15, 0.12], fx: 'ash' },
+  river: { sea: [0.15, 0.19, 0.09, 0.55], grade: [1.02, 1.03, 0.94, 0.4], sun: ['#fff0c8', 1], fx: 'leaf' },
+  fog: { isle: '#b4c4b4', rock: ['#90aa94', '#7f9682'], sea: [0.07, 0.12, 0.13, 0.35], grade: [0.92, 1.0, 0.97, 0.5], sun: ['#e8f0ec', 0.8], mist: [0.7, 0.77, 0.75, 0.48], fx: 'wisp' },
+  coral: { grade: [1.02, 1.05, 1.02, 0.4], sun: ['#fff8e0', 1.1], fx: 'fish' },
+  lair: { isle: '#a898c0', rock: ['#8a78a8', '#6e6090'], sea: [0.06, 0.02, 0.09, 0.45], grade: [0.97, 0.88, 1.08, 0.55], sun: ['#e0c8ff', 0.8], hemi: ['#b0a0d8', 0.95], mist: [0.2, 0.1, 0.26, 0.15], fx: 'bubble' }
+};
+let theme = {}, themeT = 0;
+const LIGHT = { sun: 1, hemi: 1 }, SUN0 = '#fff0d0', HEMI0 = '#bfe3ff';
+function setTheme(key) {
+  theme = (key && THEME[key]) || {}; if (theme.rock && typeof theme.rock[0] === 'string') theme.rock = theme.rock.map(C);
+  if (theme.isle && !theme.isleMat) { theme.isleMat = voxMat.clone(); theme.isleMat.color.set(theme.isle); }   // the islands' own look: scorched, pale with fog...
+  const v4 = (a, d) => (a ? new THREE.Vector4(a[0], a[1], a[2], a[3]) : d);
+  seaU.uTint.value.copy(v4(theme.sea, new THREE.Vector4(0, 0, 0, 0)));
+  post.uniforms.uGrade.value.copy(v4(theme.grade, new THREE.Vector4(1, 1, 1, 0)));
+  post.uniforms.uMist.value.copy(v4(theme.mist, new THREE.Vector4(1, 1, 1, 0)));
+  sun.color.set(theme.sun ? theme.sun[0] : SUN0); LIGHT.sun = theme.sun ? theme.sun[1] : 1;
+  hemi.color.set(theme.hemi ? theme.hemi[0] : HEMI0); LIGHT.hemi = theme.hemi ? theme.hemi[1] : 1;
+  P.motes.items = [];
+}
+const MOTE_COLS = { ash: ['#b8b0aa', '#9a908a', '#d0c8c0'].map(C), ember: ['#ffd23a', '#ff8a2a', '#ff4a1a'].map(C), leaf: ['#5f9a3a', '#8db04a', '#a07a3a'].map(C), fish: ['#ffb03a', '#4fd0ff', '#ff6a8a', '#ffe14a'].map(C), wisp: ['#9dffc4', '#c8fff0'].map(C), bubble: ['#d8b8ff', '#ffffff'].map(C), glint: ['#ffffff', '#fff6c8'].map(C) };
+const pickC = (a) => a[Math.floor(Math.random() * a.length)];
+function updateTheme(dt) {
+  const vw = (camera.right - camera.left) / camera.zoom, vh = (camera.top - camera.bottom) / camera.zoom / Math.sin(PITCH);
+  post.uniforms.uView.value.set(camT.x, camT.z, vw, vh); post.uniforms.uT.value = time;
+  if (!theme.fx || document.hidden) return;
+  themeT += dt; const hx = vw * 0.55, hz = vh * 0.55, rx = () => camT.x + rnd(-hx, hx), rz = () => camT.z + rnd(-hz, hz);
+  const add = (o) => P.motes.add(Object.assign({ t: 0, ph: Math.random() * 6.28 }, o));
+  const every = (s) => { if (themeT < s) return false; themeT -= s; return true; };
+  if (theme.fx === 'ash') {   // grey ash drifts down everywhere; the crater smokes and throws up sparks
+    for (let k = 0; k < 2; k++) add({ p: new THREE.Vector3(rx(), rnd(6, 12), rz()), v: new THREE.Vector3(rnd(0.5, 1.5), -rnd(1.2, 2), rnd(-0.4, 0.4)), life: 6, s: rnd(0.6, 1.1), color: pickC(MOTE_COLS.ash), spin: 2, sway: 2 });
+    const f = course && course.fort;
+    if (f && every(0.12)) {
+      smokeAt(new THREE.Vector3(f.x + rnd(-2, 2), 15, f.z + rnd(-2, 2)), 1, { dark: true, long: 3, big: 4 });
+      for (let k = 0; k < 2; k++) add({ p: new THREE.Vector3(f.x + rnd(-2, 2), 14.5, f.z + rnd(-2, 2)), v: new THREE.Vector3(rnd(-3, 3), rnd(6, 11), rnd(-3, 3)), g: 9, life: 2.2, s: rnd(0.6, 1), color: pickC(MOTE_COLS.ember), spin: 6 });
+    }
+    if (Math.random() < dt * 9) add({ p: new THREE.Vector3(rx(), rnd(1, 6), rz()), v: new THREE.Vector3(rnd(-0.5, 0.5), rnd(0.4, 1), rnd(-0.5, 0.5)), life: 3, s: 0.55, color: pickC(MOTE_COLS.ember), sway: 3 });
+  } else if (theme.fx === 'spray') {   // white caps torn off the waves by the wind
+    if (Math.random() < dt * 14) { const x = rx(), z = rz(); for (let k = 0; k < 4; k++) add({ p: new THREE.Vector3(x + rnd(-0.6, 0.6), 0.2, z + rnd(-0.6, 0.6)), v: new THREE.Vector3(rnd(3, 6), rnd(2, 4), rnd(-1, 1)), g: 10, life: 1, s: rnd(0.3, 0.55), color: WHITE }); }
+  } else if (theme.fx === 'glint') {   // moonlight twinkling on the swell
+    if (Math.random() < dt * 30) add({ p: new THREE.Vector3(rx(), 0.1, rz()), v: new THREE.Vector3(), life: rnd(0.4, 0.9), s: rnd(0.5, 0.9), color: pickC(MOTE_COLS.glint), flat: true, sx: 3 });
+  } else if (theme.fx === 'leaf') {   // leaves and twigs carried down the river
+    for (let k = 0; k < 3; k++) if (Math.random() < dt * 8) {
+      const x = rx(), z = rz(); let r = null; for (const w of course.currents || []) if ((r = curAt(w, x, z))) break;
+      if (r) add({ p: new THREE.Vector3(x, 0.06, z), v: new THREE.Vector3(r.ux * 9, 0, r.uz * 9), life: 1.6, s: rnd(0.9, 1.4), color: WHITE, flat: true, sx: 4, ph: -Math.atan2(r.uz, r.ux) });   // white water racing down the rapids
+      else if (k === 0) add({ p: new THREE.Vector3(x, 0.08, z), v: new THREE.Vector3(rnd(-1, 1), 0, rnd(-1, 1)), life: 6, s: rnd(1, 1.5), color: pickC(MOTE_COLS.leaf), flat: true, sx: 1.6, spin: 0.4 });
+    }
+  } else if (theme.fx === 'fish') {   // shoals of bright fish leap out of the reef
+    if (Math.random() < dt * 1.8) { const x = rx(), z = rz(), a = Math.random() * 6.28, col = pickC(MOTE_COLS.fish); for (let k = 0; k < 5; k++) add({ p: new THREE.Vector3(x + rnd(-1.2, 1.2), 0, z + rnd(-1.2, 1.2)), v: new THREE.Vector3(Math.cos(a) * 5, rnd(4.5, 6), Math.sin(a) * 5), g: 14, life: 1.1, s: 0.5, color: col, spin: 5 }); }
+  } else if (theme.fx === 'wisp') {   // green ghost-lights floating over the wrecks
+    if (Math.random() < dt * 5) add({ p: new THREE.Vector3(rx(), rnd(0.8, 3), rz()), v: new THREE.Vector3(rnd(-0.3, 0.3), rnd(0.2, 0.5), rnd(-0.3, 0.3)), life: 4, s: rnd(0.35, 0.6), color: pickC(MOTE_COLS.wisp), sway: 1.5 });
+  } else if (theme.fx === 'bubble') {   // bubbles welling up from something huge below
+    if (Math.random() < dt * 4) { const x = rx(), z = rz(); for (let k = 0; k < 6; k++) add({ p: new THREE.Vector3(x + rnd(-1, 1), 0.05, z + rnd(-1, 1)), v: new THREE.Vector3(0, rnd(0.2, 0.6), 0), life: rnd(0.8, 1.6), s: rnd(0.25, 0.5), color: pickC(MOTE_COLS.bubble) }); }
+  }
+}
 let raceStorm = false;   // the second lap has begun: the wind lanes turn round and the tide goes out
 let courseKey = (() => { try { const k = localStorage.getItem('kp-course'); return COURSES[k] || k === 'random' ? k : COURSE_KEYS[0]; } catch (e) { return COURSE_KEYS[0]; } })();   // 'random': drawn when the race starts
 let matchCourse = COURSE_KEYS[0];   // the course of the match being sailed (a guest takes the host's)
@@ -1152,6 +1251,7 @@ function updateFort() {
   GIM.lastK = k0 - 1;
 }
 function updateCourseFx(dt) {
+  updateTheme(dt);
   // the second lap: storm, the wind turns, the tide goes out
   if (!raceStorm && Object.keys(meta).some((id) => meta[id].rc && meta[id].rc.c > course.gates.length)) {
     raceStorm = true; flashT = 0.3; sfx.thunder();
@@ -1429,7 +1529,7 @@ function repair(s, n) {
       const o = s.lost[i]; if (o.y >= by && !(o.id === 8 && by > -1)) continue;
       if (o.y <= 2 || g.get(o.x + 1, o.y, o.z) || g.get(o.x - 1, o.y, o.z) || g.get(o.x, o.y - 1, o.z) || g.get(o.x, o.y + 1, o.z) || g.get(o.x, o.y, o.z + 1) || g.get(o.x, o.y, o.z - 1)) { bi = i; by = o.id === 8 ? -1 : o.y; }   // a supported cannon is remounted before anything else
     }
-    if (bi < 0) break;
+    if (bi < 0) { by = 1e9; for (let i = 0; i < s.lost.length; i++) if (s.lost[i].y < by) { by = s.lost[i].y; bi = i; } }   // sails and rigging hang off the yards with nothing beside them: re-rig them from the lowest up, or a ship could never be whole again
     const o = s.lost.splice(bi, 1)[0]; g.set(o.x, o.y, o.z, o.id); s.mark(o.x, o.id, 1); did++;
     if (Math.random() < 0.25) P.sparks.add({ p: s.world(o.x, o.y, o.z), v: new THREE.Vector3(rnd(-0.5, 0.5), rnd(1, 2.5), rnd(-0.5, 0.5)), t: 0, life: 0.5, color: C('#ffe08a') });
   }
@@ -1619,12 +1719,12 @@ function updateEvents(dt) {
     sfx.sting(ev.t);
   }
   // storm
-  const storm = evActive('storm') ? evRamp() : raceOn() && raceStorm ? 0.5 : 0;
+  const storm = evActive('storm') ? evRamp() : raceOn() ? Math.max(raceStorm ? (theme.storm ? 0.75 : 0.5) : 0, theme.storm || 0) : 0;
   seaU.uStorm.value += (storm - seaU.uStorm.value) * Math.min(1, dt * 2); post.uniforms.uStorm.value = seaU.uStorm.value;
   const st = seaU.uStorm.value;
-  sun.intensity = 2.6 * (1 - st * 0.6); hemi.intensity = 1.15 * (1 - st * 0.35);
+  sun.intensity = 2.6 * LIGHT.sun * (1 - st * 0.6); hemi.intensity = 1.15 * LIGHT.hemi * (1 - st * 0.35);
   if (st > 0.3) {
-    for (let k = 0; k < 6 * st; k++) P.rain.add({ p: new THREE.Vector3(camT.x + rnd(-30, 30), rnd(8, 14), camT.z + rnd(-22, 22)), v: new THREE.Vector3(Math.cos(ev ? ev.w : 0) * 3, -22, -Math.sin(ev ? ev.w : 0) * 3), t: 0 });
+    for (let k = 0; k < 10 * st; k++) P.rain.add({ p: new THREE.Vector3(camT.x + rnd(-30, 30), rnd(8, 14), camT.z + rnd(-22, 22)), v: new THREE.Vector3(Math.cos(ev ? ev.w : 0) * 3, -22, -Math.sin(ev ? ev.w : 0) * 3), t: 0 });
     if (Math.random() < dt * 0.12 * st) { flashT = 0.25; setTimeout(() => sfx.thunder(), 300 + Math.random() * 700); }
   }
   // whirlpool
@@ -2045,6 +2145,10 @@ function aiRace(s, dt) {
   }
   let want = back != null ? back : head(tx, tz);
   if (back == null && s.ritems.length < RITEM_MAX) for (const bx of rboxes) { if (bx.back > 0) continue; const di = Math.hypot(bx.x - s.x, bx.z - s.z); if (di < 22 && Math.abs(wrap(head(bx.x, bx.z) - want)) < 0.4) { want = head(bx.x, bx.z); break; } }
+  if (course.shoals.length && L.smart && back == null) for (const h of course.shoals) {   // steer round a shoal ahead
+    const dm = Math.hypot(h.x - s.x, h.z - s.z), rel = wrap(head(h.x, h.z) - want);
+    if (dm < h.r + 16 && dm > h.r - 1 && Math.abs(rel) < Math.atan2(h.r + s.rad, dm)) { want = want + (rel >= 0 ? -1 : 1) * Math.min(0.5, Math.atan2(h.r + s.rad, dm) - Math.abs(rel) + 0.1); break; }
+  }
   if (GIM.lair && L.smart && back == null) for (const T of GIM.lair) {   // keep clear of a tentacle that is up, or about to be
     const st = lairState(T.sp, matchT + 0.9)[0], st0 = lairState(T.sp, matchT)[0]; if (st === 'off' && st0 === 'off') continue;
     const dm = Math.hypot(T.sp.x - s.x, T.sp.z - s.z), rel = wrap(head(T.sp.x, T.sp.z) - want);
@@ -2144,7 +2248,7 @@ function driveRace(s, o, turn, thr, dt) {
   if (s.air > 0) { s.turn *= 1 - Math.min(1, dt * 3); return; }   // in the air: no rudder, no drag
   if (o.boost && !s.gale) startBoost(s);
   const fast = s.boosting || s.gale > 0 || s.mb > 0;
-  let top = R.top * ((course && course.tk[s.type]) || 1) * (s.cu || 1) * (0.62 + 0.38 * s.sailFrac()) * (1 - clamp(s.sink / s.sinkAt, 0, 1) * 0.35) * (s.debuff.slow > 0 ? 0.7 : 1) * (s.slowT > 0 ? RB.slow : 1) * (s.rb || 1);
+  let top = R.top * ((course && course.tk[s.type]) || 1) * (s.cu || 1) * shoalK(s) * (0.62 + 0.38 * s.sailFrac()) * (1 - clamp(s.sink / s.sinkAt, 0, 1) * 0.35) * (s.debuff.slow > 0 ? 0.7 : 1) * (s.slowT > 0 ? RB.slow : 1) * (s.rb || 1);
   top *= s.gale > 0 ? RB.gale : s.boosting ? RB.boost : 1;
   if (s.mb > 0) top *= s.mbK || RB.mb;
   if ((s.ss || 0) > 0.8) top *= RB.slip;
@@ -2329,7 +2433,8 @@ function update(dt) {
         // running away from a fight can save a leaking ship even with no wood around
         const safe = !ships.some((o) => o !== s && o.alive && !(s.npc && o.npc) && Math.hypot(o.x - s.x, o.z - s.z) < SAFE_R);   // only once no foe is close: an escape, not a lull in a knife fight
         const calm = safe ? clamp((time - s.lastHitT - CALM_DELAY) / 2, 0, 1) : 0;
-        if (calm > 0 && s.leak > 0) s.repairQ += (1.5 + 2.5 * calm) * s.size * dt;   // only plugs holes near the waterline; shot-away topsides need wood
+        if (calm > 0 && s.leak > 0) s.repairQ += (1.5 + 2.5 * calm) * s.size * dt;
+        if (raceOn() && s.own && s.lost.length) s.repairQ += RACE_FIX * s.size * dt;   // a race: the crew patches as it sails (no stopping to fight it out), so a battered ship can still come back   // only plugs holes near the waterline; shot-away topsides need wood
         const inflow = (s.board ? BOARD_FLOOD : 1) * (raceOn() ? RACE_FLOOD : 1) * s.sinkAt * FLOOD_K * lr / (lr + 90) * (1 - 0.4 * calm), drain = s.sinkAt * (0.03 + 0.12 * calm);   // the crew also bails while out of fire
         s.water = clamp((s.water || 0) + (inflow - drain) * dt, 0, s.sinkAt * 1.2);
         s.sink += (s.water - s.sink) * Math.min(1, dt * 2);
@@ -2457,7 +2562,7 @@ function updatePlanks(dt) {
     p.t += dt; p.v.multiplyScalar(1 - dt * 1.2); p.p.addScaledVector(p.v, dt); p.rot += dt * 0.3;
     if (evActive('whirl')) { const dx = ev.x - p.p.x, dz = ev.z - p.p.z, d = Math.hypot(dx, dz) || 1; if (d < 14) { p.p.x += (dx / d * 2 - dz / d * 3) * dt; p.p.z += (dz / d * 2 + dx / d * 3) * dt; } }
     for (const s of ships) {
-      if (!s.alive || (p.src === s && p.t < 8)) continue;
+      if (!s.alive || (p.src === s && p.t < (raceOn() ? 1.2 : 8))) continue;   // (a racer can pick up its own planks)
       const d = s.axisDist(p.p.x, p.p.z);
       if (d < s.rad + 2.5) { const f = s.fwd(), along = clamp((p.p.x - s.x) * f.x + (p.p.z - s.z) * f.z, -s.half, s.half); const cx = s.x + f.x * along, cz = s.z + f.z * along; p.v.x += (cx - p.p.x) / (d || 1) * 9 * dt; p.v.z += (cz - p.p.z) / (d || 1) * 9 * dt; }
       if (d < s.rad + 0.2) { p.dead = true; if (s.own) { s.repairQ += 14; s.wood++; } if (s === me) sfx.pickup(); break; }
@@ -2491,6 +2596,8 @@ function updateParticles(dt) {
   P.drops.items = P.drops.items.filter((d) => d.p.y > -0.1 && d.t < 2.5);
   for (const r of P.rain.items) { r.t += dt; r.p.addScaledVector(r.v, dt); if (r.p.y < 0) { r.dead = true; if (Math.random() < 0.12) P.foam.add({ p: new THREE.Vector3(r.p.x, 0.03, r.p.z), v: new THREE.Vector3(), t: 0, life: 0.3, s: 0.15 }); } }
   P.rain.items = P.rain.items.filter((r) => !r.dead);
+  for (const m of P.motes.items) { m.t += dt; m.v.y -= (m.g || 0) * dt; if (m.sway) m.p.x += Math.sin(m.t * m.sway + m.ph) * dt * 0.8; m.p.addScaledVector(m.v, dt); }
+  P.motes.items = P.motes.items.filter((m) => m.t < m.life && m.p.y > -0.3);
   for (const c of P.crew.items) c.t += dt;
   P.crew.items = P.crew.items.filter((c) => c.t < c.life);
 }
@@ -2504,6 +2611,7 @@ function drawPools() {
   flushPool(P.drops, (o, d) => { d.position.copy(o.p); d.rotation.set(0, 0, 0); d.scale.setScalar(1); });
   flushPool(P.planks, (o, d) => { d.position.set(o.p.x, 0.04 + Math.sin(time * 2 + o.ph) * 0.05, o.p.z); d.rotation.set(Math.sin(time * 1.7 + o.ph) * 0.12, o.rot, 0); const k = o.life - o.t < 1 ? o.life - o.t : 1; d.scale.setScalar(Math.max(0.01, k)); });
   flushPool(P.rain, (o, d) => { d.position.copy(o.p); d.rotation.set(0.15, 0, 0.1); d.scale.setScalar(1); });
+  flushPool(P.motes, (o, d) => { const k = o.t / o.life, f = Math.min(1, k * 5, (1 - k) * 3); d.position.copy(o.p); d.rotation.set(o.t * (o.spin || 0), o.ph + o.t * (o.spin || 0) * 0.7, 0); if (o.flat) d.scale.set(o.s * f * (o.sx || 1), 0.15, o.s * f); else d.scale.setScalar(o.s * f); });
   flushPool(P.bridge, (o, d) => { d.position.copy(o.p); d.rotation.set(0, o.yaw, 0); d.scale.set(o.len, 1, 1); });
   for (const k in SOL) for (const pool of [SOL[k].body, SOL[k].rest]) flushPool(pool, (o, d) => { d.position.copy(o.p); d.rotation.set(o.swing * 0.35, o.yaw, 0, 'YXZ'); d.scale.setScalar(1); });
   flushPool(P.crew, (o, d) => { const k = o.t / o.life; d.position.lerpVectors(o.a, o.b, k); d.position.y += Math.sin(k * Math.PI) * 2; d.rotation.set(0, 0, k * 6); d.scale.setScalar(1); });
@@ -3019,7 +3127,7 @@ function raceResults(rk) {
     const row = document.createElement('div'); row.className = 'rin' + (me && id === me.id ? ' you' : ''); row.style.animationDelay = (i * 0.12) + 's';
     const a = document.createElement('b'); a.className = 'num rk'; a.textContent = i + 1; if (i === 0 && f >= 0) a.innerHTML = pixArt(CROWN, CROWN_PAL);
     const n = document.createElement('span'); n.textContent = m.name + '　' + TYPES[m.type].name; n.style.color = CREWS[m.crew].css;
-    const b = document.createElement('b'); b.className = 'num'; b.textContent = f >= 0 ? fmtT(f) : '--'; if (f < 0) { const dd = document.createElement('small'); dd.className = 'dth'; dd.textContent = Math.min(LAPS(), Math.max(0, Math.floor(((c || 1) - 1) / NG))) + '/' + LAPS() + '周'; b.append(dd); }
+    const b = document.createElement('b'); b.className = 'num'; b.textContent = f >= 0 ? fmtT2(f) : '--'; if (f < 0) { const dd = document.createElement('small'); dd.className = 'dth'; dd.textContent = Math.min(LAPS(), Math.max(0, Math.floor(((c || 1) - 1) / NG))) + '/' + LAPS() + '周'; b.append(dd); }
     row.append(a, n, b); list.appendChild(row);
   });
   const i = me ? (rk || []).findIndex((r) => r[0] === me.id) : -1, fin = i >= 0 && rk[i][1] >= 0;
@@ -3164,6 +3272,33 @@ function renderModes() {
 }
 for (const b of document.querySelectorAll('#modesel button')) b.onclick = () => { if (!MODES[b.dataset.md].ready) return; sfx.click(); gameMode = b.dataset.md; try { localStorage.setItem('kp-mode', gameMode); } catch (e) { /* ok */ } renderModes(); renderTm(); warmCourse(); renderShipCards($('cards')); renderShipCards($('lobby-cards')); if (phase === 'lobby' && net) renderLobby(net.others()); };
 renderModes();
+// the course picker: a card per course with a little map, drawn in the course's own colours (land, water)
+const CCARD = {
+  storm: ['風の帯・2周目は大嵐', '#2b3440', '#3f6f96'], crescent: ['夜の細い水路・砂州の近道', '#1a1f33', '#2f4f9a'], eight: ['3周・交差点で鉢合わせ', '#d8cfb4', '#2bb0bc'],
+  volcano: ['噴火する火山・溶岩弾', '#2a1f1f', '#8a3e2a'], river: ['急流に乗って加速', '#4a5a3a', '#6f9a72'], fog: ['霧に沈む難破船', '#7f8a88', '#b4c2be'],
+  coral: ['浅瀬と抜け道の迷路', '#e07a9a', '#3fd0d0'], lair: ['触手が飛び出す巣', '#2a1a38', '#6a4aa0'], random: ['8コースのどれか', '#283848', '#3d5f80']
+};
+function courseThumb(k) {
+  const cv = document.createElement('canvas'), W = 96, H = 54; cv.width = W; cv.height = H; const g = cv.getContext('2d'), cc = CCARD[k];
+  g.fillStyle = cc[1]; g.fillRect(0, 0, W, H);
+  const c = COURSES[k];
+  if (!c) { g.fillStyle = '#e8d9a8'; g.font = 'bold 34px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('?', W / 2, H / 2 + 2); return cv; }
+  const sc = Math.min((W - 10) / (2 * c.aw), (H - 8) / (2 * c.az)), X = (x) => W / 2 + x * sc, Z = (z) => H / 2 + z * sc;
+  const line = (pts, closed, col, wk) => { g.strokeStyle = col; g.lineJoin = g.lineCap = 'round';
+    for (let i = 0; i < pts.length - (closed ? 0 : 1); i++) { const a = pts[i], b = pts[(i + 1) % pts.length]; g.lineWidth = Math.max(2, ((a[2] || 20) + (b[2] || 20)) * sc * wk); g.beginPath(); g.moveTo(X(a[0]), Z(a[1])); g.lineTo(X(b[0]), Z(b[1])); g.stroke(); } };
+  for (const br of c.branches || []) if (br.path) line([c.path[br.from] || br.path[0], ...br.path.map((q) => [q[0], q[1], br.hw]), c.path[br.to % c.path.length] || br.path[br.path.length - 1]].map((q) => [q[0], q[1], br.hw]), false, cc[2], 0.9);
+  line(c.path, true, cc[2], 1);
+  const p0 = c.path[0], p1 = c.path[1], a = Math.atan2(p1[1] - p0[1], p1[0] - p0[0]);   // the start line
+  g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.moveTo(X(p0[0]) - Math.sin(a) * 5, Z(p0[1]) + Math.cos(a) * 5); g.lineTo(X(p0[0]) + Math.sin(a) * 5, Z(p0[1]) - Math.cos(a) * 5); g.stroke();
+  return cv;
+}
+for (const b of document.querySelectorAll('.csel button')) {
+  const k = b.dataset.ck, cc = CCARD[k]; if (!cc) continue;
+  const nm = COURSES[k] ? COURSES[k].name : 'ランダム', laps = COURSES[k] ? COURSES[k].laps || RACE_LAPS : 0;
+  b.textContent = ''; b.classList.add('ccard'); b.append(courseThumb(k));
+  const t = document.createElement('b'); t.textContent = nm; const d = document.createElement('small'); d.textContent = cc[0] + (laps ? '・' + laps + '周' : '');
+  b.append(t, d);
+}
 function renderCourse() { for (const b of document.querySelectorAll('.csel button')) b.classList.toggle('on', b.dataset.ck === courseKey); }
 for (const b of document.querySelectorAll('.csel button')) b.onclick = () => { sfx.click(); courseKey = b.dataset.ck; try { localStorage.setItem('kp-course', courseKey); } catch (e) { /* ok */ } renderCourse(); warmCourse(); };
 function warmCourse() { setTimeout(() => { if (gameMode === 'race' && phase !== 'play' && COURSES[courseKey]) { courseOf(courseKey); setTimeout(() => { if (phase !== 'play') courseOf(courseKey, WIDE.k); }, 400); } }, 60); }   // the course is generated once, before the race starts
