@@ -4,11 +4,11 @@
 // with the same seeds, so a ship breaks the same way everywhere. Each device sails its own ship(s); the room's
 // creator (the host) also runs the CPUs, the clock, the map seed, the floating buffs and the sea's threats.
 import * as THREE from 'three';
-import { Grid, hash3, rng, meshGrid } from './voxel.js?v=202612170900';
-import { TYPES, TYPE_KEYS, buildShip, SHIP_HEX, WORLD_HEX, CREWS, GLOW_IDS, buildIsland, buildRock, buildTentacle, buildBarrel, buildCrate, VI } from './designs.js?v=202612170900';
-import { sfx, unlockAudio, startMusic, setMusic, musicIsOn, setMood, musicState, setTrack } from './audio.js?v=202612170900';
-import { Net, getRoom, PeerNet, RelayNet, peerSupported, RECONNECT_T } from './net.js?v=202612170900';
-import { COURSES, COURSE_KEYS, genCourse, RACE_LAPS } from './race.js?v=202612170900';
+import { Grid, hash3, rng, meshGrid } from './voxel.js?v=202612171100';
+import { TYPES, TYPE_KEYS, buildShip, SHIP_HEX, WORLD_HEX, CREWS, GLOW_IDS, buildIsland, buildRock, buildTentacle, buildBarrel, buildCrate, VI } from './designs.js?v=202612171100';
+import { sfx, unlockAudio, startMusic, setMusic, musicIsOn, setMood, musicState, setTrack } from './audio.js?v=202612171100';
+import { Net, getRoom, PeerNet, RelayNet, peerSupported, RECONNECT_T } from './net.js?v=202612171100';
+import { COURSES, COURSE_KEYS, genCourse, RACE_LAPS } from './race.js?v=202612171100';
 window.__started = true;
 
 // ------------------------------------------------------------------ tuning
@@ -416,7 +416,8 @@ const hearPan = (p) => clamp(panV.set(p.x, p.y || 0, p.z).project(camera).x, -1,
 const RAM_PASS = 1.2;   // 【体当たり後にすり抜ける秒数】
 const START_GRACE = 6;   // 【レース開始から体当たりが起きない秒数】
 const START_LANE = 8;    // 【レース開始からCPUが自分の列を守る秒数】
-let RAM_DV = 4;          // 【レースで体当たりになる、相手との速さの差】
+let RAM_DV = 4;
+const RAM_SAFE = 3.5;   // 【体当たりされた後、次の体当たりを受けない秒数（レース）】          // 【レースで体当たりになる、相手との速さの差】
 const RAM_SEE = 18;      // 【体当たりの目印を出す前方の距離】
 const RBOX_BACK = 1.2;  // 【アイテム箱が復活するまでの秒数】
 const reeling = (o) => (o.own ? o.stun > 0 : !!(o.fl & FL.reel));
@@ -425,7 +426,7 @@ const RACE_FIX = 5, RACE_BOX_FIX = 24;   // 【レース中に船員が直す速
 const RACE_TIME = 420, RACE_RESPAWN = 2.5, RACE_FLOOD = 0.35;   // 【浸水の速さ（レース）】 a race is lost by being knocked about, not sunk
 const RACE_ST = {   // 【最高速】【加速】【旋回】【重さ】 and one trait per hull
   brig: { top: 18.08, acc: 1.02, turn: 1.0, mass: 1.0, tag: 'バランス型', desc: 'どれも平均的。迷ったらこれ。' },
-  sloop: { top: 17.92, acc: 1.5, turn: 1.28, mass: 0.75, tag: '加速・小回り型', desc: '出足が速く、よく曲がる。軽いので押し負けやすい。' },
+  sloop: { top: 18.05, acc: 1.5, turn: 1.28, mass: 0.75, tag: '加速・小回り型', desc: '出足が速く、よく曲がる。軽いので押し負けやすい。' },
   galleon: { top: 18.2, acc: 0.8, turn: 0.82, mass: 1.5, tag: '重量型', desc: '体当たりで押し負けず、ぶつけた相手を長くよろめかせる。出足と曲がりは苦手。' },
   ghost: { top: 18.2, acc: 1.0, turn: 1.05, mass: 0.9, drift: 1.35, tag: '曲がり加速型', desc: '曲がりながら風をためるのが速く、加速も長い。' },
   navy: { top: 18.35, acc: 1.0, turn: 0.95, mass: 1.1, slip: 1.5, tag: '追い風乗り型', desc: '前の船の真後ろにつくと、すぐに追い風に乗れる。' },
@@ -452,7 +453,7 @@ const ITEM_BANDS = [   // 【順位帯の上限（割合）】と【出る重み
   [0.8, { gust: 12, gust3: 20, hook: 16, homing: 20, gale: 16, kraken: 8, charm: 8 }],
   [1.01, { gust3: 22, gale: 22, homing: 14, kraken: 17, thunder: 17, hook: 8 }]
 ];
-const CHARM_T = 12, HOMING = { speed: 46, hit: 1.0, slow: 1.2 }, THUNDER = { reel: 0.8, slow: 2.6 };   // 【お守りの秒数】【追尾砲弾の速さ・よろめき・減速秒】【雷のよろめき・減速秒】
+const CHARM_T = 12, HOMING = { speed: 46, hit: 0.7, slow: 0.8 }, THUNDER = { reel: 0.6, slow: 1.6 };   // 【お守りの秒数】【追尾砲弾の速さ・よろめき・減速秒】【雷のよろめき・減速秒】
 // catching up: a ship far behind the leader rides a following current (everyone, players and CPUs alike).
 // The help grows with the distance along the course, not with the place, so a close pack gets none.
 const TRAFFIC = { look: 7, side: 2.2, slack: 0.6, on: true, push: true, slot: true, line: true };   // 【追い越しを考える前方距離（＋速さ×0.5）】【横の余裕】【前の船がこれ以上速くなければ避ける】
@@ -745,7 +746,7 @@ function strikeThunder(by, ids) {   // every ship ahead of the caller: a bolt ea
   }
   if (by === me && ids.length) toast('雷雲！ 前の ' + ids.length + ' 隻に落雷', '#fff27a');
 }
-function hookHit(v, by) { if (charmed(v)) return; v.slowT = 1.6 / (RS(v).tough || 1); if (v === me) toast(by.name + ' の鉤縄に引っかかった！', '#ff8a7a'); }
+function hookHit(v, by) { if (charmed(v)) return; v.slowT = 1.1 / (RS(v).tough || 1); if (v === me) toast(by.name + ' の鉤縄に引っかかった！', '#ff8a7a'); }
 function addRope(a, b) {
   const g = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), line = new THREE.Line(g, new THREE.LineBasicMaterial({ color: '#e7c27a' }));
   scene.add(line); ropes.push({ a, b, line, t: 1.1 });
@@ -765,9 +766,12 @@ function popMine(id, fx) {
 // (she broaches like a ship struck by a sea), rocks back and comes up on her old heading; only the whirlpool's eye
 // still whirls her right round. side: which way she heels (+1 / -1), from where the blow came.
 const REEL = { yaw: 0.55, heel: 0.34, rocks: 2.5 };   // 【横滑りの角度】【傾きの大きさ】【揺り返しの回数】
+const REEL_BACK = 0.4;   // 【最下位ほどよろめきが短くなる割合】
+function backness(s) { const r = raceRank(), i = r.indexOf(String(s.id)); return r.length > 1 && i >= 0 ? i / (r.length - 1) : 0; }   // 0 for the leader, 1 for the last ship
 function spinOut(s, t, side, whirl) {
   if (!s.own || s.gale > 0 || (s.stun || 0) > 0) return;
   if (raceOn() && charmed(s)) return 'g';
+  if (raceOn()) t *= 1 - REEL_BACK * backness(s);
   SIM.spins++; s.stun = t / (RS(s).tough || 1); s.stun0 = s.stun; s.boosting = false; s.mb = 0; s.dc = 0;
   s.stunH = s.h; s.stunS = side || (Math.random() < 0.5 ? -1 : 1); s.stunW = !!whirl;
   reelFx(s, s.stunS);
@@ -787,7 +791,7 @@ function updateRaceShip(s, dt) {   // per own ship, after it moved: the course, 
   for (const m of mines) if (m.t > 0.6 || m.owner !== s.id) { if (Math.hypot(m.x - s.x, m.z - s.z) < s.rad + 1.4 || s.axisDist(m.x, m.z) < s.rad + 1.0) {
     popMine(m.id, true); pushOp(s, ['xx', m.id]);
     if (s.gale > 0) break;
-    if (spinOut(s, 1.1) !== 'g' && s.shield <= 0) ownHit(s, Math.floor(s.L / 2), s.WL + 2, s.W / 2 | 0, 2.2, m.owner, new THREE.Vector3(0, 0, 1), 0);
+    if (spinOut(s, 0.85) !== 'g' && s.shield <= 0) ownHit(s, Math.floor(s.L / 2), s.WL + 2, s.W / 2 | 0, 2.2, m.owner, new THREE.Vector3(0, 0, 1), 0);
     if (s === me) toast('機雷樽にぶつかった！', '#ff8a7a');
     break;
   } }
@@ -1491,7 +1495,7 @@ const SIM = { rams: 0, boosts: 0, items: {}, spins: 0, bursts: 0, slips: 0 };   
 function ram(s, o, b) {
   SIM.rams++;
   const imp = Math.abs(s.v), px = r2(b[0]), pz = r2(b[1]);
-  s.boosting = false; s.ramCd[o.id] = time + (raceOn() ? RAM_PASS : 1.2); s.v *= raceOn() ? 0.8 : 0.35;   // a race: the rammer keeps most of its way and sails on past
+  if (!raceOn()) { s.boosting = false; s.v *= 0.35; } s.ramCd[o.id] = time + (raceOn() ? RAM_PASS : 1.2);   // a race: the rammer keeps its speed and full sail, and sails on past
   if (o.own) applyRam(o, s, imp, px, pz);
   else { pushOp(s, ['m', o.id, r2(imp), px, pz]); ramFx(px, pz, s, o); }
 }
@@ -1504,7 +1508,8 @@ function ramFx(px, pz, a, v) {
 let RAM_R = 2.9, RAM_K = 1.2, RAM_Y = 3, NO_BOOST = false;   // 【体当たりの穴の大きさ】【速さによる上乗せ】【穴の高さ（喫水線から）】 (voxels; a cannonball makes about 3)
 function applyRam(v, a, imp, px, pz) {
   if (!v.alive || !v.own) return;
-  if (raceOn()) { const r = v.right(); if (spinOut(v, 0.6 * clamp(RS(a).mass / RS(v).mass, 0.6, 1.5), (a.x - v.x) * r.x + (a.z - v.z) * r.z > 0 ? -1 : 1) === 'g') { v.passT[a.id] = time + RAM_PASS; ramFx(px, pz, a, v); return; } }
+  if (raceOn() && v.ramSafe > time) { v.passT[a.id] = time + RAM_PASS; ramFx(px, pz, a, v); return; }   // just rammed: shrugs off the next one
+  if (raceOn()) { v.ramSafe = time + RAM_SAFE; const r = v.right(); if (spinOut(v, 0.6 * clamp(RS(a).mass / RS(v).mass, 0.6, 1.5), (a.x - v.x) * r.x + (a.z - v.z) * r.z > 0 ? -1 : 1) === 'g') { v.passT[a.id] = time + RAM_PASS; ramFx(px, pz, a, v); return; } }
   const k = clamp((imp - 8) / 8, 0, 1), r = (raceOn() ? 0.55 : 1) * (RAM_R + RAM_K * k) * Math.sqrt(a.size || 1) * (v.st.armor || 1) * (v.buffs.guard > 0 ? 0.6 : 1);
   const [vx, , vz] = v.toVox(v.local(new THREE.Vector3(px, 0, pz)));
   // aim the hole at the planking nearest the bow that struck (the contact point can lie outside a narrow bow or stern)
@@ -2016,7 +2021,7 @@ function aiInput(s, dt) {
   }
   if (s.avoidT > 0) { s.avoidT -= dt; want = s.avoidH; }
   // still pinned (barely moved for 1.5 s while trying to sail): back off, then sail away from the nearest rock
-  s.stkT = (s.stkT || 0) - dt;
+  s.stkT = (s.stkT || 0) - dt; if (holdT > 0 || matchT < 1.5) { s.stkT = 1.5; s.stkP = null; }   /* waiting on the start line is not being stuck (it used to back every CPU off the line at the horn) */
   if (s.stkT <= 0) { s.stkT = 1.5; const moved = s.stkP ? Math.hypot(s.x - s.stkP[0], s.z - s.stkP[1]) : 9; s.stkP = [s.x, s.z]; if (moved < 1.2 && !boarding && !s.board && !(s.unstickT > 0) && world.isles.some((c) => Math.hypot(c.x - s.x, c.z - s.z) - c.r < s.half + 3)) s.unstickT = 2.2; }   // only against rock: a crippled ship is just slow
   o.target = want; o.thr = boarding ? s.boardThr : fd < 9 ? 0.45 : 0.85;
   if (s.unstickT > 0) {
@@ -2056,6 +2061,10 @@ function wpResync(s, rc, ng, force) {
   if (bi < 0 || bd > course.path[(i0 + bi) % n][2] * 1.6 + 6) return;   // not in the channel (a branch, the open sea): leave it
   const cur = (rc.w - i0 + n * 4) % n, nw = Math.min(bi + 1, span);
   if (force || nw > cur || cur > span) rc.w = (i0 + nw) % n;
+}
+function shipAhead(s, gap) {   // another hull right in front of the bow (within gap past both ends)
+  const f = s.fwd();
+  return ships.some((o) => { if (o === s || !o.alive) return false; const dx = o.x - s.x, dz = o.z - s.z, a = dx * f.x + dz * f.z, l = Math.abs(dx * f.z - dz * f.x); return a > 0 && a < s.half + o.half + gap && l < s.rad + o.rad + 0.5; });
 }
 function aiRace(s, dt) {
   const L = CPU_LV[cpuLevel], R = RS(s), rc = rcOf(s.id), W = course.wps, n = W.length, NG = course.gates.length, PTH = course.path;
@@ -2170,7 +2179,7 @@ function aiRace(s, dt) {
     s.avoidT = 0.35; s.avoidH = s.h + dir * 0.9;
   }
   if (s.avoidT > 0) { s.avoidT -= dt; want = s.avoidH; }
-  s.stkT = (s.stkT || 0) - dt;
+  s.stkT = (s.stkT || 0) - dt; if (holdT > 0 || matchT < 1.5) { s.stkT = 1.5; s.stkP = null; }   /* waiting on the start line is not being stuck (it used to back every CPU off the line at the horn) */
   if (s.stkT <= 0) { s.stkT = 1.5; const moved = s.stkP ? Math.hypot(s.x - s.stkP[0], s.z - s.stkP[1]) : 9; s.stkP = [s.x, s.z]; if (moved < 2 && holdT <= 0 && !(s.stun > 0) && !(s.unstickT > 0)) { s.unstickT = 1.8; if (s.alt && s.alt.k <= 1) { s.alt = null; wpResync(s, rc, ng, true); } } }   // pinned at a branch's mouth: give the branch up
   o.target = want;
   if (s.unstickT > 0) {
@@ -2188,6 +2197,8 @@ function aiRace(s, dt) {
   const go = phase === 'play' && holdT <= 0 && back == null && !(s.unstickT > 0) && o.target != null;
   const steerOk = Math.abs(wrap((o.target ?? s.h) - s.h)) < 0.22, clear = !blocked(0, s.half + 10) && !blocked(0.1, s.half + 18) && !blocked(-0.1, s.half + 18);
   const straight = d > 26 && !gp;
+  if (s.dashAt == null) s.dashAt = Math.random() < [0.55, 0.8, 0.95][cpuLevel] ? rnd(0.05, [0.9, 0.55, 0.3][cpuLevel]) : -1;   // 【CPUのスタートダッシュ：成功率・反応の遅さ】 by level
+  if (go && s.dashAt >= 0 && matchT >= s.dashAt && matchT < s.dashAt + 0.6 && s.bst >= BOOST.min && !s.boosting && steerOk && !shipAhead(s, 6)) o.boost = true;   // full sail on the horn, like a player
   if (go && s.bst >= BOOST.min && !s.boosting && !s.gale) {
     if (s.ramT == null || (s.ramT -= dt) <= 0) { s.ramT = rnd(5, 9); s.ramPlan = Math.random() < (L.hunt ? 0.5 : L.smart ? 0.25 : 0); }
     const ramIt = s.ramPlan && foe && fd < 12 && !(raceOn() && matchT < START_GRACE) && Math.abs(wrap(head(foe.x, foe.z) - s.h)) < 0.2;
@@ -2234,12 +2245,12 @@ function drive(s, o, dt) {
 }
 // race handling: the hull's own table, the wind stored in a hard turn (released as a burst when the bow straightens),
 // slipstream, item effects; the guns only fire with shot from a crate
-const RB = { boost: 1.32, fill: 13, mb: 1.3, gale: 1.5, slip: 1.13, slow: 0.55, acc: 1.15, turn: 1.5 };   // 【全開の速さ】【帆がたまる秒数】【曲がり加速】【大追い風】【スリップストリーム】【鉤縄で減速】【加速の強さ】【旋回の強さ】
+const RB = { boost: 1.32, fill: 13, mb: 1.3, gale: 1.5, slip: 1.13, slow: 0.72, acc: 1.15, turn: 1.5 };   // 【全開の速さ】【帆がたまる秒数】【曲がり加速】【大追い風】【スリップストリーム】【鉤縄で減速】【加速の強さ】【旋回の強さ】
 function driveRace(s, o, turn, thr, dt) {
   const R = RS(s);
   s.mb = Math.max(0, (s.mb || 0) - dt); s.gale = Math.max(0, (s.gale || 0) - dt); s.slowT = Math.max(0, (s.slowT || 0) - dt); s.charm = Math.max(0, (s.charm || 0) - dt);
   if (s.stun > 0) {
-    s.stun -= dt; s.v -= s.v * Math.min(1, 2.6 * dt); s.turn = 0;
+    s.stun -= dt; s.v -= s.v * Math.min(1, (raceOn() ? 1.5 : 2.6) * dt); s.turn = 0;   // a race: a reeling ship keeps some way on
     const p = 1 - Math.max(0, s.stun) / (s.stun0 || 1);
     if (s.stunW) s.h = wrap(s.h + dt * Math.PI * 2 / (s.stun0 || 1));
     else { s.h = wrap(s.stunH + s.stunS * REEL.yaw * Math.sin(Math.PI * p) * (1 - 0.25 * p)); s.roll = s.stunS * REEL.heel * Math.sin(Math.PI * REEL.rocks * p + 0.6) * Math.pow(1 - p, 0.7); s.rollV = 0; }
