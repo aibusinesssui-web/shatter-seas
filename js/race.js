@@ -75,7 +75,7 @@ export const COURSES = {
     tide: { br: 0, at: [0.5], cycle: 10, open: 4.5, shift: 0 },
     boxes: [[1, 0.5], [6, 0.5], [14, 0.55], [18, 0.5], [20, 0.5]],
     winds: [{ a: 0, b: 2, side: 1 }, { a: 13, b: 15, side: -1 }],
-    wreck: { a: 19, b: 20 }, cross: [80, 0]
+    wreck: { a: 19, b: 20 }, cross: [80, 0], wideKeep: [3, 13]   // the crossing and the whirlpool loop widen only half as much for a full field (wider, the pack cut inside the gate there)
   },
   // the volcano bay: round a smoking volcano; when it erupts, burning rocks rain on the strait that hugs its shore.
   // In the north-west a geyser throws a ship over the reef bar of a shortcut, but only while it is blowing.
@@ -186,9 +186,9 @@ function along(pts, t) {
   return null;
 }
 // the course built from its data: gates, waypoints, wall rocks, hazards, islands, crate spots, start grid, gimmicks
-// wide > 1: the same course with roomier channels, for a full field (branches widen half as much: they stay tight)
+// wide > 1: the same course with roomier channels, for a full field (the narrow stretches gain the most; branches widen half as much: they stay tight)
 export function genCourse(c0, wide = 1) {
-  const c = wide === 1 ? c0 : { ...c0, path: c0.path.map((p) => [p[0], p[1], p[2] * wide, p[3]]), branches: (c0.branches || []).map((b) => ({ ...b, hw: b.hw * (1 + (wide - 1) * 0.5) })) };
+  const c = wide === 1 ? c0 : { ...c0, path: c0.path.map((p, i) => { const k = c0.wideKeep && i >= c0.wideKeep[0] && i <= c0.wideKeep[1] ? 0.5 : 1, w = 1 + (wide - 1) * k; return [p[0], p[1], p[2] * w + (w - 1) * 8, p[3]]; }), branches: (c0.branches || []).map((b) => ({ ...b, hw: b.hw * (1 + (wide - 1) * 0.5) })) };
   const P = c.path, n = P.length;
   const main = { pts: P.map((p) => [p[0], p[1], p[2]]), closed: true };
   const brs = (c.branches || []).map((b) => ({ pts: b.path.map((p) => [p[0], p[1], b.hw]), closed: false }));
