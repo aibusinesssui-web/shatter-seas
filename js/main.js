@@ -4,11 +4,11 @@
 // with the same seeds, so a ship breaks the same way everywhere. Each device sails its own ship(s); the room's
 // creator (the host) also runs the CPUs, the clock, the map seed, the floating buffs and the sea's threats.
 import * as THREE from 'three';
-import { Grid, hash3, rng, meshGrid } from './voxel.js?v=202612171500';
-import { TYPES, TYPE_KEYS, buildShip, SHIP_HEX, WORLD_HEX, CREWS, GLOW_IDS, buildIsland, buildRock, buildTentacle, buildBarrel, buildCrate, VI } from './designs.js?v=202612171500';
-import { sfx, unlockAudio, startMusic, setMusic, musicIsOn, setMood, musicState, setTrack } from './audio.js?v=202612171500';
-import { Net, getRoom, PeerNet, RelayNet, peerSupported, RECONNECT_T } from './net.js?v=202612171500';
-import { COURSES, COURSE_KEYS, genCourse, RACE_LAPS } from './race.js?v=202612171500';
+import { Grid, hash3, rng, meshGrid } from './voxel.js?v=202612180900';
+import { TYPES, TYPE_KEYS, buildShip, SHIP_HEX, WORLD_HEX, CREWS, GLOW_IDS, buildIsland, buildRock, buildTentacle, buildBarrel, buildCrate, VI } from './designs.js?v=202612180900';
+import { sfx, unlockAudio, startMusic, setMusic, musicIsOn, setMood, musicState, setTrack } from './audio.js?v=202612180900';
+import { Net, getRoom, PeerNet, RelayNet, peerSupported, RECONNECT_T } from './net.js?v=202612180900';
+import { COURSES, COURSE_KEYS, genCourse, RACE_LAPS } from './race.js?v=202612180900';
 window.__started = true;
 
 // ------------------------------------------------------------------ tuning
@@ -482,9 +482,9 @@ let rkrak = [];
 function callKraken(by, tid) {
   const v = byId(tid); if (!v) return;
   const ms = []; for (let i = 0; i < 3; i++) { const h = new THREE.Group(), m = new THREE.Mesh(tentGeo, voxMat); m.castShadow = true; h.add(m); h.visible = false; scene.add(h); ms.push(h); }
-  rkrak.push({ tid, t: 0, ms, hit: false, a0: Math.random() * 6.28 });
+  rkrak.push({ tid, t: 0, ms, hit: false, a0: Math.random() * 6.28, by: by && by.id });
   if (v === me) { banner('クラーケンが来る！', 1.2); sfx.roar(1); }
-  else if (by === me) toast('1位の ' + v.name + ' にクラーケンを呼んだ！', '#c79bff');
+  else if (by === me) toast((trOn() ? '' : '1位の ') + v.name + ' にクラーケンを呼んだ！', '#c79bff');
 }
 function updateKraken(dt) {
   for (const k of rkrak) {
@@ -500,7 +500,7 @@ function updateKraken(dt) {
     if (u >= 0.55 && !k.hit) {
       k.hit = true; const p = new THREE.Vector3(v.x, 0, v.z);
       splash(p, 34, true); smokeAt(p, 4); if (Math.hypot(v.x - camT.x, v.z - camT.z) < 70) { shake = Math.max(shake, 0.5); sfx.slam(hearVol(p)); }
-      if (v.own && !(v.gale > 0) && v.shield <= 0) { v.stun = 0; spinOut(v, KRAKEN.hold); if (v === me) toast('クラーケンに捕まった！', '#c79bff'); }
+      if (v.own && !(v.gale > 0) && v.shield <= 0) { v.stun = 0; if (spinOut(v, KRAKEN.hold) !== 'g') trHit(v, k.by); if (v === me) toast('クラーケンに捕まった！', '#c79bff'); }
     }
   }
   for (const k of rkrak) if (k.done) for (const h of k.ms) scene.remove(h);
@@ -645,7 +645,7 @@ const fmtT = (t) => Math.floor(t / 60) + ':' + (t % 60).toFixed(1).padStart(4, '
 const fmtT2 = (t) => Math.floor(t / 60) + ':' + (t % 60).toFixed(2).padStart(5, '0');   // finish times: to 1/100 s, so a photo finish shows who was ahead
 // ---- crates and race items
 function rollItem(s) {
-  const rk = raceRank(), n = Math.max(2, rk.length), q = Math.max(0, rk.indexOf(s.id)) / (n - 1);
+  const rk = raceOn() ? raceRank() : trRank(), n = Math.max(2, rk.length), q = Math.max(0, rk.indexOf(s.id)) / (n - 1);
   const W = ITEM_BANDS.find((b) => q < b[0])[1];
   let r = Math.random() * Object.values(W).reduce((a, b) => a + b, 0);
   for (const k in W) { r -= W[k]; if (r <= 0) return k; }
@@ -660,7 +660,7 @@ function updateBoxes(dt) {
       if (!s.alive || s.axisDist(b.x, b.z) > s.rad + 1.6) continue;
       b.back = RBOX_BACK; b.m.visible = false; sparksAt(new THREE.Vector3(b.x, 1, b.z), 14);
       if (s.own && s.ritems.length < RITEM_MAX && phase === 'play') giveRItem(s, rollItem(s));
-      if (s.own && s.lost.length && phase === 'play') { s.repairQ += RACE_BOX_FIX; s.wood++; if (s === me) toast('宝箱の木材で修理！', '#4fb3e8'); }   // every crate carries planks too
+      if (s.own && s.lost.length && phase === 'play') { s.repairQ += RACE_BOX_FIX; s.wood++; if (s === me) toast((trOn() ? 'アイテム箱' : '宝箱') + 'の木材で修理！', '#4fb3e8'); }   // every crate carries planks too
       break;
     }
   }
@@ -677,29 +677,29 @@ function giveRItem(s, t) {
 function useRItem(s) {
   const it = s.ritems[0]; if (!it || !s.alive || phase !== 'play' || holdT > 0) return false;
   const t = it.t; SIM.items[t] = (SIM.items[t] || 0) + 1;
-  const LG = ITEMLOG ? { t: matchT, by: s.id, it: t, rk: raceRank(), tg: [] } : {}; if (ITEMLOG) ITEMLOG.push(LG);   // balance sims only
+  const LG = ITEMLOG ? { t: matchT, by: s.id, it: t, rk: raceOn() ? raceRank() : trRank(), tg: [] } : {}; if (ITEMLOG) ITEMLOG.push(LG);   // balance sims only
   if (--it.n <= 0) { s.ritems.shift(); s.ritemT = matchT; }
   if (t === 'gust' || t === 'gust3') { s.bst = 1; s.boosting = false; startBoost(s); }
   else if (t === 'gale') { s.gale = 5; s.boosting = false; if (s === me) { sfx.boost(); shake = Math.max(shake, 0.4); banner('大追い風！', 1.2); } }
   else if (t === 'mine') { const f = s.fwd(), x = r2(s.x - f.x * (s.half + 2.5)), z = r2(s.z - f.z * (s.half + 2.5)), id = s.id + ':' + (++mineSeq); addMine(id, s.id, x, z); pushOp(s, ['x', id, x, z]); if (s === me) sfx.pop(); }
   else if (t === 'hook') {
     let tgt = null, bd = 1e9; const my = raceProg(s.id);
-    for (const o of ships) { if (!foeOk(s, o)) continue; const d = Math.hypot(o.x - s.x, o.z - s.z), rel = Math.abs(wrap(Math.atan2(-(o.z - s.z), o.x - s.x) - s.h)); if (d < HOOK.range && rel < HOOK.cone && raceProg(o.id) > my && d < bd) { bd = d; tgt = o; } }
+    for (const o of ships) { if (!foeOk(s, o)) continue; const d = Math.hypot(o.x - s.x, o.z - s.z), rel = Math.abs(wrap(Math.atan2(-(o.z - s.z), o.x - s.x) - s.h)); if (d < HOOK.range && rel < HOOK.cone && (!raceOn() || raceProg(o.id) > my) && d < bd) { bd = d; tgt = o; } }
     s.mb = Math.max(s.mb || 0, tgt ? HOOK.pull : 0.8); s.mbK = 1.35;
     if (tgt) { LG.tg = [tgt.id]; addRope(s.id, tgt.id); pushOp(s, ['g', tgt.id]); if (tgt.own) hookHit(tgt, s); }
     if (s === me) { sfx.special(); if (!tgt) toast('鉤縄は空振り（少しだけ加速）', '#e7c27a'); }
   }
   else if (t === 'kraken') {
-    const lead = raceRank().find((id) => meta[id].rc && meta[id].rc.f == null && id !== s.id);
+    const lead = raceOn() ? raceRank().find((id) => meta[id].rc && meta[id].rc.f == null && id !== s.id) : aheadIds(s)[0];
     if (lead) { LG.tg = [lead]; pushOp(s, ['kr', lead]); callKraken(s, lead); } else if (s === me) toast('角笛は空振り', '#c79bff');
   }
   else if (t === 'charm') { s.charm = CHARM_T; if (s === me) { sfx.buff(); toast('お守りが光っている（' + CHARM_T + '秒）', '#9fffd0'); } }
   else if (t === 'homing') {   // the ship one place ahead (still racing and afloat)
-    const rk = raceRank().filter((id) => { const o = byId(id); return id === s.id || (o && o.alive && meta[id].rc && meta[id].rc.f == null); }), i = rk.indexOf(s.id), tid = i > 0 ? rk[i - 1] : null;
+    const rk = raceOn() ? raceRank().filter((id) => { const o = byId(id); return id === s.id || (o && o.alive && meta[id].rc && meta[id].rc.f == null); }) : null, i = rk ? rk.indexOf(s.id) : -1, ah = rk ? null : aheadIds(s), tid = rk ? (i > 0 ? rk[i - 1] : null) : ah[ah.length - 1] || null;
     if (tid) { LG.tg = [tid]; pushOp(s, ['hm', tid]); launchHoming(s, tid); if (s === me) sfx.special(); } else if (s === me) toast('前に船がいない（空振り）', '#ff8f5a');
   }
   else if (t === 'thunder') {
-    const my = raceProg(s.id), ids = ships.filter((o) => o !== s && o.alive && !o.npc && !raceDone(o) && raceProg(o.id) > my).map((o) => o.id);
+    const my = raceProg(s.id), ids = raceOn() ? ships.filter((o) => o !== s && o.alive && !o.npc && !raceDone(o) && raceProg(o.id) > my).map((o) => o.id) : aheadIds(s);
     LG.tg = ids; pushOp(s, ['th', ids.join(',')]); strikeThunder(s, ids);
   }
   return true;
@@ -717,7 +717,7 @@ const homingGeo = new THREE.IcosahedronGeometry(0.7, 1), homingMat = new THREE.M
 function launchHoming(by, tid) {
   if (!by || !byId(tid)) return;
   const m = new THREE.Mesh(homingGeo, homingMat); m.position.set(by.x, 2, by.z); scene.add(m);
-  homings.push({ tid, m, x: by.x, z: by.z, t: 0 });
+  homings.push({ tid, m, x: by.x, z: by.z, t: 0, by: by.id });
   const v = byId(tid); if (v === me) toast(by.name + ' の追尾砲弾が来る！', '#ff8f5a');
 }
 function updateHomings(dt) {
@@ -728,7 +728,7 @@ function updateHomings(dt) {
     if (d <= step + v.rad) {
       h.done = true; const p = new THREE.Vector3(v.x, 1, v.z);
       fireAt(p, 18, { burst: 2, big: 1.4 }); smokeAt(p, 6); splash(p, 16, true); sfx.explode(hearVol(p), hearPan(p));
-      if (v.own && !(v.gale > 0) && spinOut(v, HOMING.hit) !== 'g') { v.slowT = Math.max(v.slowT || 0, slowFor(v, HOMING.slow)); if (v === me) toast('追尾砲弾が当たった！', '#ff8a7a'); }
+      if (v.own && !(v.gale > 0) && spinOut(v, HOMING.hit) !== 'g') { trHit(v, h.by); v.slowT = Math.max(v.slowT || 0, slowFor(v, HOMING.slow)); if (v === me) toast('追尾砲弾が当たった！', '#ff8a7a'); }
       continue;
     }
     h.x += dx / d * step; h.z += dz / d * step;
@@ -753,7 +753,7 @@ function strikeThunder(by, ids) {   // every ship ahead of the caller: a bolt ea
   for (const id of ids) {
     const v = byId(id); if (!v || !v.alive) continue;
     boltFx(v.x, v.z);
-    if (v.own && !(v.gale > 0) && spinOut(v, THUNDER.reel) !== 'g') { v.slowT = Math.max(v.slowT || 0, slowFor(v, THUNDER.slow) / (RS(v).tough || 1)); if (v === me) toast(by.name + ' の雷雲！ 帆がしぼんだ', '#fff27a'); }
+    if (v.own && !(v.gale > 0) && spinOut(v, THUNDER.reel) !== 'g') { trHit(v, by.id); v.slowT = Math.max(v.slowT || 0, slowFor(v, THUNDER.slow) / (RS(v).tough || 1)); if (v === me) toast(by.name + ' の雷雲！ 帆がしぼんだ', '#fff27a'); }
   }
   if (by === me && ids.length) toast('雷雲！ 前の ' + ids.length + ' 隻に落雷', '#fff27a');
 }
@@ -782,7 +782,7 @@ const slowFor = (v, t) => (raceOn() ? t * (1 - REEL_BACK * backness(v)) : t);   
 function backness(s) { const r = raceRank(), i = r.indexOf(String(s.id)); return r.length > 1 && i >= 0 ? i / (r.length - 1) : 0; }   // 0 for the leader, 1 for the last ship
 function spinOut(s, t, side, whirl) {
   if (!s.own || s.gale > 0 || (s.stun || 0) > 0) return;
-  if (raceOn() && charmed(s)) return 'g';
+  if ((raceOn() || trOn()) && charmed(s)) return 'g';
   if (raceOn()) t *= 1 - REEL_BACK * backness(s);
   SIM.spins++; s.stun = t / (RS(s).tough || 1); s.stun0 = s.stun; s.boosting = false; s.mb = 0; s.dc = 0;
   s.stunH = s.h; s.stunS = side || (Math.random() < 0.5 ? -1 : 1); s.stunW = !!whirl;
@@ -800,6 +800,12 @@ function updateRaceShip(s, dt) {   // per own ship, after it moved: the course, 
   s.cuT = (s.cuT || 0) - dt; if (s.cuT <= 0) { s.cuT = 0.25; s.cu = raceDone(s) ? 1 : catchUp(s); }
   if (s.cu > 1.02 && Math.random() < dt * 30 * (s.cu - 1) / CATCH.max) { const f = s.fwd(), r = s.right(), sd = Math.random() < 0.5 ? 1 : -1;
     P.foam.add({ p: new THREE.Vector3(s.x - f.x * s.half, 0.05, s.z - f.z * s.half).addScaledVector(r, sd * rnd(0, s.rad)), v: f.clone().multiplyScalar(rnd(4, 8)), t: 0, life: 0.6, s: 0.3 }); }
+  itemHazards(s);
+  // drift sparks: blue once the turn has stored some wind, orange when it is full
+  if ((s.dc || 0) > 0.7 && Math.random() < dt * 30) { const f = s.fwd(), r = s.right(), sd = s.turn > 0 ? 1 : -1, p = new THREE.Vector3(s.x - f.x * s.half * 0.9, 0.3, s.z - f.z * s.half * 0.9).addScaledVector(r, sd * s.rad); P.sparks.add({ p, v: r.clone().multiplyScalar(sd * rnd(2, 4)).add(new THREE.Vector3(0, rnd(1, 3), 0)), t: 0, life: 0.35, color: C(s.dc > 1.6 ? '#ff9a2a' : '#7fe4ff') }); }
+  raceSlip(s, dt);
+}
+function itemHazards(s) {   // a race or a treasure hunt: mines and the gale's bumps, for my own ship
   for (const m of mines) if (m.t > 0.6 || m.owner !== s.id) { if (Math.hypot(m.x - s.x, m.z - s.z) < s.rad + 1.4 || s.axisDist(m.x, m.z) < s.rad + 1.0) {
     popMine(m.id, true); pushOp(s, ['xx', m.id]);
     if (s.gale > 0) break;
@@ -809,10 +815,10 @@ function updateRaceShip(s, dt) {   // per own ship, after it moved: the course, 
   } }
   if (s.gale > 0) for (const o of ships) if (foeOk(s, o) && Math.hypot(o.x - s.x, o.z - s.z) < s.rad + o.rad + 2.2 && !(s.ramCd[o.id] > time)) {
     s.ramCd[o.id] = time + 1; const p = [(s.x + o.x) / 2, (s.z + o.z) / 2];
-    if (o.own) { spinOut(o, 0.9); ramFx(p[0], p[1], s, o); } else { pushOp(s, ['k', o.id]); ramFx(p[0], p[1], s, o); }
+    if (o.own) { spinOut(o, 0.9); trHit(o, s.id); ramFx(p[0], p[1], s, o); } else { pushOp(s, ['k', o.id]); ramFx(p[0], p[1], s, o); }
   }
-  // drift sparks: blue once the turn has stored some wind, orange when it is full
-  if ((s.dc || 0) > 0.7 && Math.random() < dt * 30) { const f = s.fwd(), r = s.right(), sd = s.turn > 0 ? 1 : -1, p = new THREE.Vector3(s.x - f.x * s.half * 0.9, 0.3, s.z - f.z * s.half * 0.9).addScaledVector(r, sd * s.rad); P.sparks.add({ p, v: r.clone().multiplyScalar(sd * rnd(2, 4)).add(new THREE.Vector3(0, rnd(1, 3), 0)), t: 0, life: 0.35, color: C(s.dc > 1.6 ? '#ff9a2a' : '#7fe4ff') }); }
+}
+function raceSlip(s, dt) {
   // slipstream: right behind another ship going the same way
   let behind = false;
   for (const o of ships) { if (o === s || !o.alive) continue; const dx = o.x - s.x, dz = o.z - s.z, d = Math.hypot(dx, dz); if (d < 4 || d > 19) continue; if (Math.abs(wrap(Math.atan2(-dz, dx) - s.h)) < 0.22 && Math.abs(wrap(o.h - s.h)) < 0.7) { behind = true; break; } }
@@ -898,7 +904,10 @@ function updateLair(dt) {
   }
 }
 function updateRace(dt) {
-  updateBoxes(dt); updateCourseFx(dt); updateLair(dt); updateKraken(dt); updateHomings(dt);
+  updateCourseFx(dt); updateLair(dt); updateItemFx(dt);
+}
+function updateItemFx(dt) {   // race items on the water: crates, the kraken, homing shells, mines, ropes (a race or a treasure hunt)
+  updateBoxes(dt); updateKraken(dt); updateHomings(dt);
   for (const m of mines) { m.t += dt; m.m.position.y = Math.sin(time * 2 + m.x) * 0.1; m.m.rotation.y += dt * 0.4; }
   for (const m of mines.slice()) if (m.t > 50) popMine(m.id, false);
   for (const r of ropes) { r.t -= dt; const a = byId(r.a), b = byId(r.b); if (a && b) { const p = r.line.geometry.attributes.position; p.setXYZ(0, a.x, 1.6, a.z); p.setXYZ(1, b.x, 1.6, b.z); p.needsUpdate = true; } }
@@ -1535,7 +1544,7 @@ function applyRam(v, a, imp, px, pz) {
   const f = a.fwd(), ar = a.right(), side = (v.x - a.x) * ar.x + (v.z - a.z) * ar.z >= 0 ? 1 : -1;
   if (raceOn()) { v.x += ar.x * side * 1.8; v.z += ar.z * side * 1.8; v.passT[a.id] = time + RAM_PASS; }   // a race: knocked aside, out of the rammer's way
   else { v.x += f.x * 1.4; v.z += f.z * 1.4; }
-  v.v *= 0.4; v.rollV += side * 0.8; v.boosting = false;
+  v.v *= trOn() ? TR.ramKeep : 0.4; v.rollV += side * 0.8; v.boosting = false;
   if (v === me) toast('体当たりされた！', '#ff8a7a');
   ramFx(px, pz, a, v);
 }
@@ -1696,7 +1705,8 @@ function openWater(r, margin) {
 // The host owns the treasure itself (who holds the chest, the coins on the water); every ship's owner keeps its own
 // score and sends it with the ship (tg), like kills. Taking the chest goes through the host (a claim op); letting go of
 // it, or spilling coins, is the owner's call (it is the owner who decides the hits on its ship).
-const TR = { rate: 1, slow: 0.86, top: 9, regrab: 2.5, safe: 1.5, cap: 12, per: 3, every: 2.4, hitCd: 0.8, hitLoss: 0.2, sinkLoss: 0.5, port: 8, weight: 0.006 };
+const TR = { speed: 1.2, turn: 1.1, sails: 0.25, flood: 0.15, fix: 6, ramKeep: 0.75, boxes: 4, rate: 1, slow: 0.86, top: 9, regrab: 2.5, safe: 1.5, cap: 12, per: 3, every: 2.4, hitCd: 0.8, hitLoss: 0.2, sinkLoss: 0.5, port: 8, weight: 0.006 };
+// 【宝モードの基礎速さ】【旋回】【帆が破れたときの減速（対戦は0.65）】【浸水での減速（対戦は0.4）】【船員が走りながら直す速さ】【体当たりされても残る速さ】【アイテム箱の数（＋1隻ごとに1）】
 // 【大宝箱：1秒の得点】【大宝箱を持つ船の速さ】【それより速い船は持つとこの速さまで落ちる】【落とした船が拾い直せない秒数】【奪った直後に落とさない秒数】【金貨の基本数】【1隻ふえるごとの金貨】
 // 【金貨が湧く間隔】【被弾でこぼす間隔】【被弾でこぼす割合】【沈没でこぼす割合（持ち帰りは全部）】【港の半径】【金貨1枚の重さ（持ち帰り）】
 const TR_RULES = {
@@ -1827,18 +1837,40 @@ function trDrop(s, sink) {
 function trHit(s, by) {   // my ship was struck by another ship's shot or bow
   if (!trOn() || !by || by === s.id || s.trHitT > time) return;
   const b = byId(by); if (b && ally(s, b)) return;
+  if (s.charm > 0 && (matchTr.r !== 'keep' || (chest && chest.h === s.id)) && (matchTr.r === 'keep' || trOf(s.id).c > 0) && charmed(s)) return;   // the charm keeps the treasure aboard once
   s.trHitT = time + TR.hitCd; trDrop(s, false);
+}
+// treasure ranking for the race items (who is "ahead"): by score; in 大宝箱 the holder counts as ahead of everyone
+function trRank() {
+  const ids = Object.keys(meta).filter((id) => !meta[id].npc), h = matchTr.r === 'keep' && chest ? chest.h : '';
+  return ids.sort((a, b) => (b === h) - (a === h) || trOf(b).s - trOf(a).s);
+}
+function aheadIds(s) {   // the foes ranked above this ship, nearest place first... reversed: the leader first
+  const rk = trRank(), i = rk.indexOf(s.id);
+  return rk.slice(0, Math.max(0, i)).filter((id) => { const o = byId(id); return o && o.alive && !o.npc && !ally(s, o); });
+}
+function trBoxes() {   // race item crates on the treasure map: the same places on every device (from the match seed)
+  if (!boxGeo) { const gold = C('#ffd23a'); boxGeo = meshGrid(buildCrate(), (id) => (id === 42 ? gold : worldColor(id)), 0.22, 4, 0, 4).geo; const red = C('#d83a2a'); mineGeo = meshGrid(buildBarrel(), (id) => (id === 42 ? red : worldColor(id)), 0.2, 4, 0, 4).geo; }
+  const r = rng((world.seed ^ 0x5eed) >>> 0), n = TR.boxes + roster.length, pts = [];
+  for (let t = 0; t < 400 && pts.length < n; t++) {
+    const x = (r() * 2 - 1) * (world.aw - 8), z = (r() * 2 - 1) * (world.az - 7);
+    if (!coinOk(x, z) || islesNear(x, z).some((c) => Math.hypot(c.x - x, c.z - z) < c.r + 4)) continue;
+    if (pts.some((p) => Math.hypot(p.x - x, p.z - z) < 16) || world.spawns.some((p) => Math.hypot(p.x - x, p.z - z) < 10)) continue;
+    pts.push({ x, z });
+  }
+  rboxes = pts.map((b, i) => { const m = new THREE.Mesh(boxGeo, voxMat); m.position.set(b.x, 0.2, b.z); m.castShadow = true; scene.add(m); world.meshes.push(m); return { x: b.x, z: b.z, m, back: 0, i }; });
 }
 function trSpeed(s) {
   if (!trOn()) return 1;
   if (matchTr.r === 'keep') return chest && chest.h === s.id ? TR.slow * Math.min(1, TR.top / s.st.speed) : 1;   // a heavy chest: a fast hull loses more of its edge
-  if (matchTr.r === 'haul') return 1 - Math.min(0.18, trOf(s.id).c * TR.weight);
+  if (matchTr.r === 'haul') { const c = trOf(s.id).c; return (1 - Math.min(0.18, c * TR.weight)) * (c > 0 ? Math.min(1, (TR.top + 1) / s.st.speed) : 1); }   // a loaded hull: the fastest lose a little of their edge
   return 1;
 }
 function trSetup() {   // at the start of a match (after the ships are placed)
   trClear();
   if (!trOn()) return;
   const M = TMAPS[matchTr.m];
+  trBoxes();
   if (isHost && matchTr.r === 'keep') { const sp = trSpot(M && M.chest); chest = { h: '', x: r2(sp.x), z: r2(sp.z), e: 1 }; }
   if (isHost && matchTr.r !== 'keep') { for (let k = 0; k < 4; k++) hostCluster(); nextCoinT = 3; }
   if (matchTr.r === 'haul') roster.forEach((r, i) => {   // each captain's port: a ring in the crew's colour with a flag
@@ -1865,6 +1897,7 @@ function updateTreasure(dt) {
       if (hs) { chest.x = r2(hs.x); chest.z = r2(hs.z); } else hostDropChest(chest.h, chest.x, chest.z);   // the holder left the match
     }
   }
+  updateItemFx(dt);
   if (isHost) { hostCoins = hostCoins.filter((c) => !claimed.has(c.i)); syncCoins(hostCoins); }
   if (play) for (const s of ships) {
     if (!s.own || !s.alive || s.npc) continue;
@@ -1911,6 +1944,10 @@ function trGoal(s, foe, fd) {
   s.trGo = false; s.trRun = false; s.trSlow = false;
   if (s.npc) return null;
   const R = matchTr.r, t = trOf(s.id);
+  if (s.ritems.length < RITEM_MAX && !(chest && chest.h === s.id)) for (const b of rboxes) {   // an item crate close and roughly ahead: take it on the way
+    if (b.back > 0) continue; const d = Math.hypot(b.x - s.x, b.z - s.z);
+    if (d < 20 && Math.abs(wrap(Math.atan2(-(b.z - s.z), b.x - s.x) - s.h)) < 0.7) { s.trGo = true; return { x: b.x, z: b.z }; }
+  }
   if (R === 'keep') {
     if (!chest) return null;
     if (chest.h === s.id) {   // run: away from the foes nearby, drawn back toward the middle so it does not pin itself in a corner
@@ -2100,7 +2137,7 @@ function updateEvents(dt) {
 }
 
 // ------------------------------------------------------------------ boarding: side by side and slow -> grapple, mash to win
-function pairOk(s, o) { return !raceOn() && o !== s && o.alive && !o.stale && !ally(s, o) && !(s.boardCd[o.id] > matchT); }
+function pairOk(s, o) { return !raceOn() && !trOn() && o !== s && o.alive && !o.stale && !ally(s, o) && !(s.boardCd[o.id] > matchT); }
 const boardMult = (s) => (s.st.board || 1) * (s.board && s.board.init ? 1.2 : 1);
 const BOARD_T = 2.6;   // seconds of mashing in a boarding fight
 const BOARD_REST = 5;   // seconds after any boarding before that ship can be grappled again (stops chain boardings in a crowd)
@@ -2287,7 +2324,7 @@ function aiInput(s, dt) {
   }
   // a boarding run: come alongside the enemy, match its heading and slow down (marines love this; weak CPUs never try)
   let boarding = false;
-  if (foe && LV.smart && BOARD_AI && !s.npc) {
+  if (foe && LV.smart && BOARD_AI && !s.npc && !trOn()) {
     s.planT = (s.planT || 0) - dt;
     if (s.planT <= 0) { s.planT = rnd(6, 12); s.plan = Math.random() < (s.st.board ? 0.7 : 0.25) * (LV.hunt ? 1.2 : 1) * (trOn() ? 0.35 : 1); }   // the treasure comes first
     if (s.plan && fd < 24 && !(s.boardCd[foe.id] > matchT) && !foe.board) {
@@ -2341,6 +2378,17 @@ function aiInput(s, dt) {
     } else if (steerOk && clear && s.trRun && s.bst > 0.5 && Math.random() < dt * (LV.smart ? 2 : 0.5)) o.boost = true;
     else if (steerOk && clear && foe && fd > rangeOf(s) * 1.5 && s.bst > 0.85 && Math.random() < dt * (LV.smart ? 1.2 : 0.3)) o.boost = true;
     else if (steerOk && clear && foe && s.hp() < 0.3 && fd < 14 && Math.abs(wrap(head(foe.x, foe.z) - s.h)) > 2.2) o.boost = true;
+  }
+  if (trOn() && s.ritems.length && phase === 'play' && holdT <= 0 && !s.npc) {   // race items in a treasure hunt
+    const ri = s.ritems[0].t, held = matchT - (s.ritemT || 0), mine = chest && chest.h === s.id, rich = trOf(s.id).c;
+    s.itemWait = s.itemWait || rnd(0.8, 2.5);
+    let use = false;
+    if (ri === 'gust' || ri === 'gust3' || ri === 'gale') use = (s.trRun && Math.abs(wrap(o.target - s.h)) < 0.35) || held > 14;
+    else if (ri === 'mine') use = mine || rich >= 4 || held > 10;
+    else if (ri === 'hook') use = foe && fd < HOOK.range * 0.8 && Math.abs(wrap(head(foe.x, foe.z) - s.h)) < HOOK.cone * 0.8;
+    else if (ri === 'charm') use = mine || rich >= 5 || held > 18;
+    else use = held > s.itemWait && aheadIds(s).length > 0;   // kraken, homing, thunder: someone is ahead
+    if (use) { o.item = true; s.itemWait = 0; }
   }
   s.aiT -= dt;
   if (foe) { const rel = wrap(head(foe.x, foe.z) - s.h); const L = s.npc ? CPU_LV[1] : CPU_LV[cpuLevel]; const rv = s.right(), facing = (foe.x - s.x) * rv.x + (foe.z - s.z) * rv.z >= 0 ? 1 : 0;   // the broadside that points at the foe
@@ -2532,13 +2580,26 @@ function drive(s, o, dt) {
   let turn = o.turn, thr = o.thr;
   if (o.target != null) { const d = wrap(o.target - s.h); turn = clamp(d * 2.0, -1, 1); if (Math.abs(d) > 1.6) thr = Math.min(thr, 0.5); }
   if (raceOn()) return driveRace(s, o, turn, thr, dt);
-  if (o.boost) startBoost(s);
-  let top = (s.debuff.slow > 0 ? 0.6 : 1) * s.st.speed * (0.35 + 0.65 * s.sailFrac()) * (1 - clamp(s.sink / s.sinkAt, 0, 1) * 0.4) * (s.buffs.wind > 0 ? 1.35 : 1) * (s.boosting ? BOOST.mult : 1) * trSpeed(s);
+  const tro = trOn();
+  if (tro) {   // treasure: the race items' timers, and a reel after a blow (mine, homing shell, thunder, kraken, gale)
+    s.mb = Math.max(0, (s.mb || 0) - dt); s.gale = Math.max(0, (s.gale || 0) - dt); s.slowT = Math.max(0, (s.slowT || 0) - dt); s.charm = Math.max(0, (s.charm || 0) - dt);
+    if (s.stun > 0) {
+      s.stun -= dt; s.v -= s.v * Math.min(1, 1.5 * dt); s.turn = 0;
+      const p = 1 - Math.max(0, s.stun) / (s.stun0 || 1);
+      s.h = wrap(s.stunH + s.stunS * REEL.yaw * Math.sin(Math.PI * p) * (1 - 0.25 * p)); s.roll = s.stunS * REEL.heel * Math.sin(Math.PI * REEL.rocks * p + 0.6) * Math.pow(1 - p, 0.7); s.rollV = 0;
+      return;
+    }
+  }
+  if (o.boost && !(s.gale > 0)) startBoost(s);
+  // (treasure: faster, and torn sails, water aboard and chain shot slow the hull much less)
+  let top = (s.debuff.slow > 0 ? (tro ? 0.8 : 0.6) : 1) * s.st.speed * (tro ? TR.speed * (1 - TR.sails + TR.sails * s.sailFrac()) : 0.35 + 0.65 * s.sailFrac()) * (1 - clamp(s.sink / s.sinkAt, 0, 1) * (tro ? TR.flood : 0.4)) * (s.buffs.wind > 0 ? 1.35 : 1) * (s.boosting ? BOOST.mult : 1) * trSpeed(s);
   if (evActive('storm')) top *= 1 + 0.3 * evRamp() * Math.cos(s.h - ev.w);
-  if (s.boosting) { thr = 1; s.v += (top - s.v) * Math.min(1, BOOST.acc * dt); }
-  else if (thr > 0) s.v += (thr * top - s.v) * 0.7 * dt; else if (thr < 0) s.v += (-2.5 - s.v) * 1.0 * dt; else s.v -= s.v * Math.min(1, 1.4 * dt);
-  const tr = clamp(turn, -1, 1) * s.st.turn * 1.35 * (s.debuff.slow > 0 ? 0.8 : 1) * (0.55 + 0.45 * Math.min(1, Math.abs(s.v) / 4)) * (s.boosting ? BOOST.turn : 1);
+  if (tro) { if (s.gale > 0) top *= BOOST.mult; if (s.mb > 0) top *= s.mbK || RB.mb; if (s.slowT > 0) top *= RB.slow; }
+  if (s.boosting || s.gale > 0 || s.mb > 0) { thr = 1; s.v += (top - s.v) * Math.min(1, BOOST.acc * dt); }
+  else if (thr > 0) s.v += (thr * top - s.v) * (tro ? 1.1 : 0.7) * dt; else if (thr < 0) s.v += (-2.5 - s.v) * 1.0 * dt; else s.v -= s.v * Math.min(1, 1.4 * dt);
+  const tr = clamp(turn, -1, 1) * s.st.turn * 1.35 * (tro ? TR.turn : 1) * (s.debuff.slow > 0 ? 0.8 : 1) * (0.55 + 0.45 * Math.min(1, Math.abs(s.v) / 4)) * (s.boosting ? BOOST.turn : 1);
   s.turn += (tr - s.turn) * Math.min(1, dt * 6);
+  if (tro && phase === 'play' && (o.item || (o.special && !s.cpu)) && useRItem(s)) return;   // a race item (usable under full sail too)
   if (s.boosting) return;   // guns secured under full sail
   if (o.special && phase === 'play' && s.ammo) { if (fireAuto(s, KIND[s.ammo.t]) && s === me) sfx.special(); }
   else if (o.fire && phase === 'play') fireAuto(s);
@@ -2736,7 +2797,7 @@ function update(dt) {
         s.h = wrap(s.h + s.turn * dt);
         const f = s.fwd(), px = s.x, pz = s.z; s.x += f.x * s.v * dt; s.z += f.z * s.v * dt;
         collide(s);
-        if (raceOn()) { raceGate(s, px, pz); updateRaceShip(s, dt); }
+        if (raceOn()) { raceGate(s, px, pz); updateRaceShip(s, dt); } else if (trOn()) itemHazards(s);
         // water comes in through the holes over time (more holes, faster, but with diminishing returns) and the pumps
         // slowly take it out, so a waterline volley leaves seconds to repair or flee instead of sinking at once
         const lr = s.leak / Math.max(s.size, 0.95);   // a small hull no longer floods faster for the same holes
@@ -2745,8 +2806,9 @@ function update(dt) {
         const safe = !ships.some((o) => o !== s && o.alive && !(s.npc && o.npc) && Math.hypot(o.x - s.x, o.z - s.z) < SAFE_R);   // only once no foe is close: an escape, not a lull in a knife fight
         const calm = safe ? clamp((time - s.lastHitT - CALM_DELAY) / 2, 0, 1) : 0;
         if (calm > 0 && s.leak > 0) s.repairQ += (1.5 + 2.5 * calm) * s.size * dt;
-        if (raceOn() && s.own && s.lost.length) s.repairQ += RACE_FIX * s.size * dt;   // a race: the crew patches as it sails (no stopping to fight it out), so a battered ship can still come back   // only plugs holes near the waterline; shot-away topsides need wood
-        const inflow = (s.board ? BOARD_FLOOD : 1) * (raceOn() ? RACE_FLOOD : 1) * s.sinkAt * FLOOD_K * lr / (lr + 90) * (1 - 0.4 * calm), drain = s.sinkAt * (0.03 + 0.12 * calm);   // the crew also bails while out of fire
+        if (raceOn() && s.own && s.lost.length) s.repairQ += RACE_FIX * s.size * dt;
+        if (trOn() && s.lost.length) s.repairQ += TR.fix * s.size * dt;   // treasure: the crew patches as it sails, so a chase goes on   // a race: the crew patches as it sails (no stopping to fight it out), so a battered ship can still come back   // only plugs holes near the waterline; shot-away topsides need wood
+        const inflow = (s.board ? BOARD_FLOOD : 1) * (raceOn() ? RACE_FLOOD : trOn() ? 0.6 : 1) * s.sinkAt * FLOOD_K * lr / (lr + 90) * (1 - 0.4 * calm), drain = s.sinkAt * (0.03 + 0.12 * calm);   // the crew also bails while out of fire
         s.water = clamp((s.water || 0) + (inflow - drain) * dt, 0, s.sinkAt * 1.2);
         s.sink += (s.water - s.sink) * Math.min(1, dt * 2);
         if (s === me) { const f = s.hp(); if (f < 0.35 && !s.warned) { s.warned = true; toast('危ない！ 逃げるか木材を拾え', '#4fb3e8'); sfx.horn(); } if (f > 0.5) s.warned = false; }
@@ -3040,6 +3102,12 @@ function drawMinimap(dt) {
   for (const t of tentacles.values()) if (matchT < t.at + 1) { mmx.fillStyle = blink ? '#c79bff' : '#7a3a9a'; mmx.fillRect(X(t.x) - 2, Z(t.z) - 2, 4, 4); }
   for (const b of bolts.values()) if (matchT < b.at + 0.5) { mmx.fillStyle = blink ? '#ffffff' : '#9fd0ff'; mmx.fillRect(X(b.x) - 2, Z(b.z) - 2, 4, 4); }
   for (const it of items) { mmx.fillStyle = itemInfo(it.t).col; mmx.fillRect(X(it.x) - 1.5, Z(it.z) - 1.5, 3, 3); }
+  if (trOn()) {   // treasure: coins, item crates, mines, the ports, the chest
+    for (const c of coins) { mmx.fillStyle = '#ffe066'; mmx.fillRect(X(c.x) - 1, Z(c.z) - 1, 2, 2); }
+    for (const b of rboxes) if (b.back <= 0) { mmx.fillStyle = '#ffae2a'; mmx.fillRect(X(b.x) - 1.5, Z(b.z) - 1.5, 3, 3); }
+    for (const m of mines) { mmx.fillStyle = '#ff6a3a'; mmx.fillRect(X(m.x) - 1.5, Z(m.z) - 1.5, 3, 3); }
+    if (matchTr.r === 'haul') { mmx.lineWidth = 1.5; roster.forEach((r, i) => { const p = world.spawns[i % world.spawns.length]; mmx.strokeStyle = CREWS[r.c] ? CREWS[r.c].css : '#fff'; mmx.strokeRect(X(p.x) - 4, Z(p.z) - 4, 8, 8); }); mmx.lineWidth = 1; }
+  }
   // the camera's view
   const vw = FH * camK * innerWidth / innerHeight, vd = FH * camK / Math.sin(PITCH);
   mmx.strokeStyle = 'rgba(255,240,184,.35)'; mmx.strokeRect(X(camT.x - vw / 2), Z(camT.z - vd / 2), vw * k, vd * k * (H / W) * (aw / az));
@@ -3050,6 +3118,7 @@ function drawMinimap(dt) {
     mmx.beginPath(); mmx.moveTo(x + f.x * r * 1.4, y + f.z * r * 1.4); mmx.lineTo(x - f.x * r + f.z * r * 0.8, y - f.z * r - f.x * r * 0.8); mmx.lineTo(x - f.x * r - f.z * r * 0.8, y - f.z * r + f.x * r * 0.8); mmx.closePath(); mmx.fill();
     if (s === me) { mmx.strokeStyle = '#ffffff'; mmx.lineWidth = 1.2; mmx.stroke(); mmx.lineWidth = 1; }
   }
+  if (trOn() && chest && matchTr.r === 'keep') { const hs = chest.h && byId(chest.h), cx = hs ? hs.x : chest.x, cz = hs ? hs.z : chest.z; mmx.fillStyle = (time * 4 | 0) % 2 ? '#fff6c8' : '#ffd23a'; mmx.fillRect(X(cx) - 3, Z(cz) - 3, 6, 6); mmx.strokeStyle = '#3a2a00'; mmx.strokeRect(X(cx) - 3, Z(cz) - 3, 6, 6); }
 }
 function toast(t, col) { const e = $('toast'); e.textContent = t; e.style.color = col || '#ffd870'; e.style.opacity = 1; toastT = 1.6; }
 function banner(t, dur = 2.4) { const e = $('banner'); e.textContent = t; e.classList.add('on'); e.style.opacity = 1; bannerT = dur; }
@@ -3126,7 +3195,7 @@ function hud(dt) {
     for (const [n, col, f, ik] of chips) { const c = document.createElement('div'); c.className = 'chip'; c.style.setProperty('--c', col); c.innerHTML = iconSVG(ik, col); const t = document.createElement('span'); t.textContent = n; const b = document.createElement('i'); b.style.width = (f * 100).toFixed(0) + '%'; c.append(t, b); box.appendChild(c); }
   }
   const sb2 = $('b-special');
-  const ri0 = raceOn() && s.ritems[0], ri1 = raceOn() && s.ritems[1], nx = $('sp-next'), nk = ri1 ? ri1.t : '';
+  const rio = raceOn() || trOn(), ri0 = rio && s.ritems[0], ri1 = rio && s.ritems[1], nx = $('sp-next'), nk = ri1 ? ri1.t : '';
   if (nx.dataset.t !== nk) { nx.dataset.t = nk; nx.hidden = !ri1; nx.innerHTML = ri1 ? iconSVG(ri1.t, RITEMS[ri1.t].col) : ''; nx.title = ri1 ? '次：' + RITEMS[ri1.t].name : ''; }
   if (ri0 && phase === 'play') { const it = RITEMS[ri0.t]; sb2.hidden = false; sb2.style.setProperty('--c', it.col); if (sb2.dataset.t !== ri0.t) { sb2.dataset.t = ri0.t; $('sp-ic').innerHTML = iconSVG(ri0.t, '#05101c'); } $('sp-name').textContent = it.name; [...$('sp-pips').children].forEach((e, i) => e.classList.toggle('f', it.n > 1 && i < ri0.n)); }
   else if (s.ammo && phase === 'play') { sb2.hidden = false; sb2.style.setProperty('--c', AMMO[s.ammo.t].col); if (sb2.dataset.t !== s.ammo.t) { sb2.dataset.t = s.ammo.t; $('sp-ic').innerHTML = iconSVG(s.ammo.t, '#05101c'); } $('sp-name').textContent = AMMO[s.ammo.t].name; [...$('sp-pips').children].forEach((e, i) => e.classList.toggle('f', i < s.ammo.n)); } else sb2.hidden = true;
@@ -3281,7 +3350,7 @@ function consume() {
     for (const o of ops) { if (o[0] <= s.applied) continue; s.applied = o[0]; if (o[1] === 'h') applyHit(s, { x: o[2], y: o[3], z: o[4], r: o[5], sd: o[6], dx: o[7], dz: o[8], by: o[9], k: o[10] | 0 }); else if (o[1] === 'r') repair(s, o[2]); else if (o[1] === 'm') { const v = byId(o[2]); if (v && v.own) applyRam(v, s, +o[3] || 0, +o[4] || 0, +o[5] || 0); }
       else if (o[1] === 'x') addMine(o[2], s.id, +o[3], +o[4]); else if (o[1] === 'xx') popMine(o[2], true);
       else if (o[1] === 'g') { addRope(s.id, o[2]); const v = byId(o[2]); if (v && v.own) hookHit(v, s); }
-      else if (o[1] === 'k') { const v = byId(o[2]); if (v && v.own) spinOut(v, 0.9); }
+      else if (o[1] === 'k') { const v = byId(o[2]); if (v && v.own) { spinOut(v, 0.9); trHit(v, s.id); } }
       else if (o[1] === 'kr') callKraken(s, o[2]);
       else if (o[1] === 'hm') launchHoming(s, o[2]);
       else if (o[1] === 'th') strikeThunder(s, String(o[2] || '').split(',').filter(Boolean));
