@@ -4,11 +4,11 @@
 // with the same seeds, so a ship breaks the same way everywhere. Each device sails its own ship(s); the room's
 // creator (the host) also runs the CPUs, the clock, the map seed, the floating buffs and the sea's threats.
 import * as THREE from 'three';
-import { Grid, hash3, rng, meshGrid } from './voxel.js?v=202612180900';
-import { TYPES, TYPE_KEYS, buildShip, SHIP_HEX, WORLD_HEX, CREWS, GLOW_IDS, buildIsland, buildRock, buildTentacle, buildBarrel, buildCrate, VI } from './designs.js?v=202612180900';
-import { sfx, unlockAudio, startMusic, setMusic, musicIsOn, setMood, musicState, setTrack } from './audio.js?v=202612180900';
-import { Net, getRoom, PeerNet, RelayNet, peerSupported, RECONNECT_T } from './net.js?v=202612180900';
-import { COURSES, COURSE_KEYS, genCourse, RACE_LAPS } from './race.js?v=202612180900';
+import { Grid, hash3, rng, meshGrid } from './voxel.js?v=202612181200';
+import { TYPES, TYPE_KEYS, buildShip, SHIP_HEX, WORLD_HEX, CREWS, GLOW_IDS, buildIsland, buildRock, buildTentacle, buildBarrel, buildCrate, VI } from './designs.js?v=202612181200';
+import { sfx, unlockAudio, startMusic, setMusic, musicIsOn, setMood, musicState, setTrack } from './audio.js?v=202612181200';
+import { Net, getRoom, PeerNet, RelayNet, peerSupported, RECONNECT_T } from './net.js?v=202612181200';
+import { COURSES, COURSE_KEYS, genCourse, RACE_LAPS } from './race.js?v=202612181200';
 window.__started = true;
 
 // ------------------------------------------------------------------ tuning
@@ -646,9 +646,10 @@ const fmtT2 = (t) => Math.floor(t / 60) + ':' + (t % 60).toFixed(2).padStart(5, 
 // ---- crates and race items
 function rollItem(s) {
   const rk = raceOn() ? raceRank() : trRank(), n = Math.max(2, rk.length), q = Math.max(0, rk.indexOf(s.id)) / (n - 1);
-  const W = ITEM_BANDS.find((b) => q < b[0])[1];
-  let r = Math.random() * Object.values(W).reduce((a, b) => a + b, 0);
-  for (const k in W) { r -= W[k]; if (r <= 0) return k; }
+  const W = ITEM_BANDS.find((b) => q < b[0])[1], noTr = trOn() ? TR.noItems : [];   // treasure leaves some race items out
+  const K = Object.keys(W).filter((k) => !noTr.includes(k));
+  let r = Math.random() * K.reduce((a, k) => a + W[k], 0);
+  for (const k of K) { r -= W[k]; if (r <= 0) return k; }
   return 'gust';
 }
 function updateBoxes(dt) {
@@ -679,7 +680,7 @@ function useRItem(s) {
   const t = it.t; SIM.items[t] = (SIM.items[t] || 0) + 1;
   const LG = ITEMLOG ? { t: matchT, by: s.id, it: t, rk: raceOn() ? raceRank() : trRank(), tg: [] } : {}; if (ITEMLOG) ITEMLOG.push(LG);   // balance sims only
   if (--it.n <= 0) { s.ritems.shift(); s.ritemT = matchT; }
-  if (t === 'gust' || t === 'gust3') { s.bst = 1; s.boosting = false; startBoost(s); }
+  if (t === 'gust' || t === 'gust3') { s.bst = 1; s.boosting = false; startBoost(s); s.noRam = time + BOOST.t + 0.2; }
   else if (t === 'gale') { s.gale = 5; s.boosting = false; if (s === me) { sfx.boost(); shake = Math.max(shake, 0.4); banner('大追い風！', 1.2); } }
   else if (t === 'mine') { const f = s.fwd(), x = r2(s.x - f.x * (s.half + 2.5)), z = r2(s.z - f.z * (s.half + 2.5)), id = s.id + ':' + (++mineSeq); addMine(id, s.id, x, z); pushOp(s, ['x', id, x, z]); if (s === me) sfx.pop(); }
   else if (t === 'hook') {
@@ -813,7 +814,7 @@ function itemHazards(s) {   // a race or a treasure hunt: mines and the gale's b
     if (s === me) toast('機雷樽にぶつかった！', '#ff8a7a');
     break;
   } }
-  if (s.gale > 0) for (const o of ships) if (foeOk(s, o) && Math.hypot(o.x - s.x, o.z - s.z) < s.rad + o.rad + 2.2 && !(s.ramCd[o.id] > time)) {
+  if (s.gale > 0 && !trOn()) for (const o of ships) if (foeOk(s, o) && Math.hypot(o.x - s.x, o.z - s.z) < s.rad + o.rad + 2.2 && !(s.ramCd[o.id] > time)) {
     s.ramCd[o.id] = time + 1; const p = [(s.x + o.x) / 2, (s.z + o.z) / 2];
     if (o.own) { spinOut(o, 0.9); trHit(o, s.id); ramFx(p[0], p[1], s, o); } else { pushOp(s, ['k', o.id]); ramFx(p[0], p[1], s, o); }
   }
@@ -1518,7 +1519,7 @@ const SIM = { rams: 0, boosts: 0, items: {}, spins: 0, bursts: 0, slips: 0 };   
 function ram(s, o, b) {
   SIM.rams++;
   const imp = Math.abs(s.v), px = r2(b[0]), pz = r2(b[1]);
-  if (!raceOn()) { s.boosting = false; s.v *= 0.35; } s.ramCd[o.id] = time + (raceOn() ? RAM_PASS : 1.2);   // a race: the rammer keeps its speed and full sail, and sails on past
+  if (!raceOn() && !trOn()) { s.boosting = false; s.v *= 0.35; } s.ramCd[o.id] = time + (raceOn() ? RAM_PASS : trOn() ? TR.pass : 1.2);   // a race: the rammer keeps its speed and full sail, and sails on past
   if (o.own) applyRam(o, s, imp, px, pz);
   else { pushOp(s, ['m', o.id, r2(imp), px, pz]); ramFx(px, pz, s, o); }
 }
@@ -1532,6 +1533,11 @@ let RAM_R = 2.9, RAM_K = 1.2, RAM_Y = 3, NO_BOOST = false;   // 【体当たり�
 function applyRam(v, a, imp, px, pz) {
   if (!v.alive || !v.own) return;
   if (raceOn() && v.ramSafe > time) { v.passT[a.id] = time + RAM_PASS; ramFx(px, pz, a, v); return; }   // just rammed: shrugs off the next one
+  if (trOn()) {   // treasure: a ram only knocks the treasure loose: no hole, no lost speed; both hulls slide apart and pass through for a while
+    const ar = a.right(), side = (v.x - a.x) * ar.x + (v.z - a.z) * ar.z >= 0 ? 1 : -1;
+    v.x += ar.x * side * TR.knock; v.z += ar.z * side * TR.knock; v.passT[a.id] = time + TR.pass; v.rollV += side * 0.8;
+    trHit(v, a.id); if (v === me) toast('体当たりされた！', '#ff8a7a'); ramFx(px, pz, a, v); return;
+  }
   if (raceOn()) { v.ramSafe = time + RAM_SAFE; const r = v.right(); if (spinOut(v, 0.6 * clamp(RS(a).mass / RS(v).mass, 0.6, 1.5), (a.x - v.x) * r.x + (a.z - v.z) * r.z > 0 ? -1 : 1) === 'g') { v.passT[a.id] = time + RAM_PASS; ramFx(px, pz, a, v); return; } }
   const k = clamp((imp - 8) / 8, 0, 1), r = (raceOn() ? 0.55 : 1) * (RAM_R + RAM_K * k) * Math.sqrt(a.size || 1) * (v.st.armor || 1) * (v.buffs.guard > 0 ? 0.6 : 1);
   const [vx, , vz] = v.toVox(v.local(new THREE.Vector3(px, 0, pz)));
@@ -1705,7 +1711,7 @@ function openWater(r, margin) {
 // The host owns the treasure itself (who holds the chest, the coins on the water); every ship's owner keeps its own
 // score and sends it with the ship (tg), like kills. Taking the chest goes through the host (a claim op); letting go of
 // it, or spilling coins, is the owner's call (it is the owner who decides the hits on its ship).
-const TR = { speed: 1.2, turn: 1.1, sails: 0.25, flood: 0.15, fix: 6, ramKeep: 0.75, boxes: 4, rate: 1, slow: 0.86, top: 9, regrab: 2.5, safe: 1.5, cap: 12, per: 3, every: 2.4, hitCd: 0.8, hitLoss: 0.2, sinkLoss: 0.5, port: 8, weight: 0.006 };
+const TR = { pass: 2, knock: 2.2, ramDV: 4, speed: 1.4, noItems: ['kraken', 'thunder'], turn: 1.1, sails: 0.25, flood: 0.15, fix: 6, ramKeep: 0.75, boxes: 4, rate: 1, slow: 0.86, top: 9, regrab: 2.5, safe: 1.5, cap: 12, per: 3, every: 2.4, hitCd: 0.8, hitLoss: 0.2, sinkLoss: 0.5, port: 8, weight: 0.006 };
 // 【宝モードの基礎速さ】【旋回】【帆が破れたときの減速（対戦は0.65）】【浸水での減速（対戦は0.4）】【船員が走りながら直す速さ】【体当たりされても残る速さ】【アイテム箱の数（＋1隻ごとに1）】
 // 【大宝箱：1秒の得点】【大宝箱を持つ船の速さ】【それより速い船は持つとこの速さまで落ちる】【落とした船が拾い直せない秒数】【奪った直後に落とさない秒数】【金貨の基本数】【1隻ふえるごとの金貨】
 // 【金貨が湧く間隔】【被弾でこぼす間隔】【被弾でこぼす割合】【沈没でこぼす割合（持ち帰りは全部）】【港の半径】【金貨1枚の重さ（持ち帰り）】
@@ -1834,6 +1840,7 @@ function trDrop(s, sink) {
   if (isHost) addCoins(s.x, s.z, n, 4, s.half + 1.5); else pushOp(s, ['cd', n, r2(s.x), r2(s.z)]);
   if (s === me && !sink) toast('金貨を' + n + '枚こぼした！', '#ff8a7a');
 }
+const trWorth = (o) => !trOn() || (matchTr.r === 'keep' ? !!(chest && chest.h === o.id) : matchTr.r === 'haul' ? trOf(o.id).c >= 3 : trOf(o.id).s >= 5);   // worth a ram: it carries treasure that would spill
 function trHit(s, by) {   // my ship was struck by another ship's shot or bow
   if (!trOn() || !by || by === s.id || s.trHitT > time) return;
   const b = byId(by); if (b && ally(s, b)) return;
@@ -2371,7 +2378,7 @@ function aiInput(s, dt) {
     s.ramT = (s.ramT || 0) - dt;
     if (s.ramT <= 0) { s.ramT = rnd(4, 9); s.ramPlan = LV.smart && !s.npc && Math.random() < (LV.hunt ? 0.45 : 0.25) * (s.size > 1.1 ? 1.4 : 1); }
     const steerOk = Math.abs(wrap(o.target - s.h)) < 0.3, clear = !blocked(0, s.half + 6);
-    if (foe && s.ramPlan && fd < 16 && fd > s.half + foe.half && s.bst > 0.6 && clear) {
+    if (foe && s.ramPlan && fd < 16 && fd > s.half + foe.half && s.bst > 0.6 && clear && trWorth(foe)) {
       const lead = fd / 15, tx = foe.x + foe.fwd().x * foe.v * lead, tz = foe.z + foe.fwd().z * foe.v * lead;
       o.target = head(tx, tz); o.thr = 1;
       if (Math.abs(wrap(o.target - s.h)) < 0.22) o.boost = true;
@@ -2642,7 +2649,7 @@ function driveRace(s, o, turn, thr, dt) {
   else if (o.fire && s.ammo && !s.boosting) { if (fireAuto(s, KIND[s.ammo.t]) && s === me) sfx.special(); }
 }
 function collide(s) {
-  const rs = raceOn();
+  const rs = raceOn(), tro = trOn();
   const air = s.air > 0, bars = rs && GIM.tideUp.length ? GIM.tideUp : null;
   if (bars && Math.hypot(bars[0].x - s.x, bars[0].z - s.z) < 60) for (const p of s.circles()) for (const c of bars) {
     const dx = p[0] - c.x, dz = p[1] - c.z, d = Math.hypot(dx, dz) || 1e-3, min = c.r + s.rad + 0.1;
@@ -2653,11 +2660,11 @@ function collide(s) {
     const dx = p[0] - c.x, dz = p[1] - c.z, d = Math.hypot(dx, dz) || 1e-3, min = c.r + s.rad + 0.1;
     if (d < min) { s.x += dx / d * (min - d); s.z += dz / d * (min - d); s.v *= rs ? 0.985 : 0.97; }
   }
-  for (const o of ships) if (o !== s && o.alive && !(rs && passes(s, o))) for (const p of s.circles()) for (const q of o.circles()) {
+  for (const o of ships) if (o !== s && o.alive && !((rs || tro) && passes(s, o))) for (const p of s.circles()) for (const q of o.circles()) {
     const dx = p[0] - q[0], dz = p[1] - q[1], d = Math.hypot(dx, dz) || 1e-3, min = s.rad + o.rad;
-    if (d < min) { const k = (o.own ? 0.5 : 1) * (rs ? clamp(2 * RS(o).mass / (RS(s).mass + RS(o).mass), 0.4, 1.6) : 1); s.x += dx / d * (min - d) * k; s.z += dz / d * (min - d) * k; s.v *= rs ? 0.997 : 0.99; }   // in a race the heavier hull shoves the lighter one aside
+    if (d < min) { const k = (o.own ? 0.5 : 1) * (rs ? clamp(2 * RS(o).mass / (RS(s).mass + RS(o).mass), 0.4, 1.6) : 1); s.x += dx / d * (min - d) * k; s.z += dz / d * (min - d) * k; s.v *= rs || tro ? 0.997 : 0.99; }   // in a race the heavier hull shoves the lighter one aside
   }
-  if (s.boosting) { const b = s.circles()[0]; for (const o of ships) { if (!foeOk(s, o) || o.board || s.ramCd[o.id] > time) continue; if (rs && (matchT < START_GRACE || s.v - o.v * Math.cos(o.h - s.h) < RAM_DV)) continue;   /* a race: only a real charge counts, not a nudge in the pack */ if (o.circles().some((q) => Math.hypot(b[0] - q[0], b[1] - q[1]) < s.rad + o.rad + 0.4)) { ram(s, o, b); break; } } }
+  if (s.boosting) { const b = s.circles()[0]; for (const o of ships) { if (!foeOk(s, o) || o.board || s.ramCd[o.id] > time) continue; if (rs && (matchT < START_GRACE || s.v - o.v * Math.cos(o.h - s.h) < RAM_DV)) continue; if (tro && (s.noRam > time || s.v - o.v * Math.cos(o.h - s.h) < TR.ramDV)) continue;   /* a race: only a real charge counts, not a nudge in the pack */ if (o.circles().some((q) => Math.hypot(b[0] - q[0], b[1] - q[1]) < s.rad + o.rad + 0.4)) { ram(s, o, b); break; } } }
   s.x = clamp(s.x, -world.aw, world.aw); s.z = clamp(s.z, -world.az, world.az);
 }
 function spawnPoint(id) {
@@ -3030,7 +3037,7 @@ const ramMk = new THREE.Mesh(new THREE.RingGeometry(0.86, 1, 40), ramMat); ramMk
 function ramTarget(s) {
   let best = null, bd = RAM_SEE; const f = s.fwd(), rs = raceOn();
   for (const o of ships) {
-    if (!foeOk(s, o) || o.board || s.ramCd[o.id] > time || (rs && passes(s, o))) continue;
+    if (!foeOk(s, o) || o.board || s.ramCd[o.id] > time || ((rs || trOn()) && passes(s, o))) continue;
     const dx = o.x - s.x, dz = o.z - s.z, fd = dx * f.x + dz * f.z, lat = Math.abs(dx * f.z - dz * f.x);
     if (fd < s.half * 0.4 || fd > bd || lat > s.rad + o.rad + 1.2) continue;
     best = o; bd = fd;
@@ -3042,7 +3049,7 @@ function updateRamMark() {
   const ok = s && s.alive && phase === 'play' && holdT <= 0 && !(raceOn() && matchT < START_GRACE) && modeOf().boost && !NO_BOOST && !s.board && !raceDone(s) && (s.boosting || s.bst >= BOOST.min);
   const o = ok ? ramTarget(s) : null;
   ramMk.visible = !!o; el.style.display = o ? 'block' : 'none'; if (!o) return;
-  const fast = !raceOn() || s.v - o.v * Math.cos(o.h - s.h) >= RAM_DV, st = !s.boosting ? 'ready' : fast ? 'hot' : 'slow';
+  const fast = trOn() ? !(s.noRam > time) && s.v - o.v * Math.cos(o.h - s.h) >= TR.ramDV : !raceOn() || s.v - o.v * Math.cos(o.h - s.h) >= RAM_DV, st = !s.boosting ? 'ready' : fast ? 'hot' : 'slow';
   ramMat.color.set(st === 'hot' ? '#ff4a2a' : st === 'slow' ? '#b8c0c8' : '#ffd23a');
   ramMat.opacity = st === 'hot' ? 0.65 + 0.3 * Math.sin(time * 18) : 0.8;
   ramMk.scale.setScalar((o.half + 1.6) * (st === 'ready' ? 1 + 0.06 * Math.sin(time * 6) : 1)); ramMk.position.set(o.x, 0.4, o.z);
