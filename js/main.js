@@ -4,11 +4,11 @@
 // with the same seeds, so a ship breaks the same way everywhere. Each device sails its own ship(s); the room's
 // creator (the host) also runs the CPUs, the clock, the map seed, the floating buffs and the sea's threats.
 import * as THREE from 'three';
-import { Grid, hash3, rng, meshGrid } from './voxel.js?v=202612181200';
-import { TYPES, TYPE_KEYS, buildShip, SHIP_HEX, WORLD_HEX, CREWS, GLOW_IDS, buildIsland, buildRock, buildTentacle, buildBarrel, buildCrate, VI } from './designs.js?v=202612181200';
-import { sfx, unlockAudio, startMusic, setMusic, musicIsOn, setMood, musicState, setTrack } from './audio.js?v=202612181200';
-import { Net, getRoom, PeerNet, RelayNet, peerSupported, RECONNECT_T } from './net.js?v=202612181200';
-import { COURSES, COURSE_KEYS, genCourse, RACE_LAPS } from './race.js?v=202612181200';
+import { Grid, hash3, rng, meshGrid } from './voxel.js?v=202612181500';
+import { TYPES, TYPE_KEYS, buildShip, SHIP_HEX, WORLD_HEX, CREWS, GLOW_IDS, buildIsland, buildRock, buildTentacle, buildBarrel, buildCrate, VI } from './designs.js?v=202612181500';
+import { sfx, unlockAudio, startMusic, setMusic, musicIsOn, setMood, musicState, setTrack } from './audio.js?v=202612181500';
+import { Net, getRoom, PeerNet, RelayNet, peerSupported, RECONNECT_T } from './net.js?v=202612181500';
+import { COURSES, COURSE_KEYS, genCourse, RACE_LAPS } from './race.js?v=202612181500';
 window.__started = true;
 
 // ------------------------------------------------------------------ tuning
@@ -683,6 +683,7 @@ function useRItem(s) {
   if (t === 'gust' || t === 'gust3') { s.bst = 1; s.boosting = false; startBoost(s); s.noRam = time + BOOST.t + 0.2; }
   else if (t === 'gale') { s.gale = 5; s.boosting = false; if (s === me) { sfx.boost(); shake = Math.max(shake, 0.4); banner('大追い風！', 1.2); } }
   else if (t === 'mine') { const f = s.fwd(), x = r2(s.x - f.x * (s.half + 2.5)), z = r2(s.z - f.z * (s.half + 2.5)), id = s.id + ':' + (++mineSeq); addMine(id, s.id, x, z); pushOp(s, ['x', id, x, z]); if (s === me) sfx.pop(); }
+  else if (t === 'hook' && trOn()) trHook(s, false, LG);
   else if (t === 'hook') {
     let tgt = null, bd = 1e9; const my = raceProg(s.id);
     for (const o of ships) { if (!foeOk(s, o)) continue; const d = Math.hypot(o.x - s.x, o.z - s.z), rel = Math.abs(wrap(Math.atan2(-(o.z - s.z), o.x - s.x) - s.h)); if (d < HOOK.range && rel < HOOK.cone && (!raceOn() || raceProg(o.id) > my) && d < bd) { bd = d; tgt = o; } }
@@ -758,7 +759,7 @@ function strikeThunder(by, ids) {   // every ship ahead of the caller: a bolt ea
   }
   if (by === me && ids.length) toast('雷雲！ 前の ' + ids.length + ' 隻に落雷', '#fff27a');
 }
-function hookHit(v, by) { if (charmed(v)) return; v.slowT = slowFor(v, HOOK.slow) / (RS(v).tough || 1); if (v === me) toast(by.name + ' の鉤縄に引っかかった！', '#ff8a7a'); }
+function hookHit(v, by) { if (trOn()) { trHit(v, by.id); return; } if (charmed(v)) return; v.slowT = slowFor(v, HOOK.slow) / (RS(v).tough || 1); if (v === me) toast(by.name + ' の鉤縄に引っかかった！', '#ff8a7a'); }
 function addRope(a, b) {
   const g = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]), line = new THREE.Line(g, new THREE.LineBasicMaterial({ color: '#e7c27a' }));
   scene.add(line); ropes.push({ a, b, line, t: 1.1 });
@@ -1500,7 +1501,7 @@ function ownHit(s, x, y, z, r, by, dirL, kind = 0) {
 // 【ブーストの長さ】 BOOST.t s on a full gauge, 【溜まる時間】 BOOST.fill s from empty, 【最高速の倍率】 BOOST.mult.
 // While the sails are full the guns are secured (no firing, no reloading) and the helm is heavier: speed costs firepower.
 // game modes. 対戦 is the classic battle (no full sail, no ramming, no streak fanfare); the others are being built.
-const MODES = { battle: { name: '対戦', ready: true, boost: false, streak: false }, race: { name: 'レース', ready: true, boost: true, streak: false }, treasure: { name: '宝の奪い合い', ready: true, boost: true, streak: true } };
+const MODES = { battle: { name: '海戦', ready: true, boost: false, streak: false }, race: { name: 'レース', ready: true, boost: true, streak: false }, treasure: { name: '宝取り', ready: true, boost: true, streak: true } };
 let gameMode = (() => { try { const m = localStorage.getItem('kp-mode'); return MODES[m] && MODES[m].ready ? m : 'battle'; } catch (e) { return 'battle'; } })();
 let matchMode = 'battle';   // the mode of the match being played (a guest takes the host's)
 const modeOf = () => MODES[matchMode] || MODES.battle;
@@ -1711,14 +1712,14 @@ function openWater(r, margin) {
 // The host owns the treasure itself (who holds the chest, the coins on the water); every ship's owner keeps its own
 // score and sends it with the ship (tg), like kills. Taking the chest goes through the host (a claim op); letting go of
 // it, or spilling coins, is the owner's call (it is the owner who decides the hits on its ship).
-const TR = { pass: 2, knock: 2.2, ramDV: 4, speed: 1.4, noItems: ['kraken', 'thunder'], turn: 1.1, sails: 0.25, flood: 0.15, fix: 6, ramKeep: 0.75, boxes: 4, rate: 1, slow: 0.86, top: 9, regrab: 2.5, safe: 1.5, cap: 12, per: 3, every: 2.4, hitCd: 0.8, hitLoss: 0.2, sinkLoss: 0.5, port: 8, weight: 0.006 };
+const TR = { hookRange: 40, hookCone: 0.6, hookN: 6, pass: 2, knock: 2.2, ramDV: 4, speed: 1.4, noItems: ['kraken', 'thunder'], turn: 1.1, sails: 0.25, flood: 0.15, fix: 6, ramKeep: 0.75, boxes: 4, rate: 1, slow: 0.86, top: 9, regrab: 2.5, safe: 1.5, cap: 12, per: 3, every: 2.4, hitCd: 0.8, hitLoss: 0.2, sinkLoss: 0.5, port: 8, weight: 0.006 };
 // 【宝モードの基礎速さ】【旋回】【帆が破れたときの減速（対戦は0.65）】【浸水での減速（対戦は0.4）】【船員が走りながら直す速さ】【体当たりされても残る速さ】【アイテム箱の数（＋1隻ごとに1）】
 // 【大宝箱：1秒の得点】【大宝箱を持つ船の速さ】【それより速い船は持つとこの速さまで落ちる】【落とした船が拾い直せない秒数】【奪った直後に落とさない秒数】【金貨の基本数】【1隻ふえるごとの金貨】
 // 【金貨が湧く間隔】【被弾でこぼす間隔】【被弾でこぼす割合】【沈没でこぼす割合（持ち帰りは全部）】【港の半径】【金貨1枚の重さ（持ち帰り）】
 const TR_RULES = {
-  keep: { name: '大宝箱', unit: '秒', note: '宝箱をひとつ奪い合う。持っている間だけ得点。撃たれると落とす' },
-  coins: { name: '金貨集め', unit: '枚', note: '海に湧く金貨を拾った数で勝負。撃たれるとこぼす' },
-  haul: { name: '持ち帰り', unit: '枚', note: '金貨を自分の港（色の輪）に運ぶと得点。積むほど重く、沈むと全部落とす' }
+  keep: { name: '宝箱キープ', unit: '秒', note: '宝箱をひとつ奪い合う。持っている間だけ得点。撃たれると落とす' },
+  coins: { name: '金貨拾い', unit: '枚', note: '海に湧く金貨を拾った数で勝負。撃たれるとこぼす' },
+  haul: { name: '金貨運び', unit: '枚', note: '金貨を自分の港（色の輪）に運ぶと得点。積むほど重く、沈むと全部落とす' }
 };
 // maps: islands [x, z, r, rock] in fractions of the arena (rock 1 keeps its size, 2 grows with the arena), where the
 // chest may start, and where coins gather (hot spots); 群島 is a new random layout every match
@@ -1728,11 +1729,11 @@ const TMAPS = (() => {
   const maze = [];
   [-0.64, -0.38, -0.13, 0.13, 0.38, 0.64].forEach((x, i) => [-0.52, -0.2, 0.12, 0.44].forEach((z, j) => { if ((i + j) % 2 === 0) maze.push([x, z + (i % 2 ? 0.08 : 0), 1.9, 2]); }));
   return {
-    isle: { name: '宝島', note: '大きな島のまわりに宝', isles: [[0, 0, 8.5], [-0.62, -0.5, 3.6], [0.62, 0.5, 3.6], [-0.6, 0.5, 2, 1], [0.6, -0.5, 2, 1], [0, -0.66, 2, 1], [0, 0.66, 2, 1]], chest: [[0, -0.48], [0, 0.48], [-0.36, 0], [0.36, 0]], hot: [[0, -0.42], [0, 0.42], [-0.34, 0], [0.34, 0]] },
-    twin: { name: '双子島', note: '2つの島の間の海峡', isles: [[-0.46, 0, 7], [0.46, 0, 7], [0, -0.6, 2.1, 1], [0, 0.6, 2.1, 1], [-0.46, -0.64, 2, 1], [0.46, 0.64, 2, 1]], chest: [[0, 0]], hot: [[0, 0], [0, -0.32], [0, 0.32]] },
-    atoll: { name: '環礁', note: '岩の輪の中の入り江。入口は4つ', isles: ring.concat([[-0.7, -0.66, 3.2], [0.7, 0.66, 3.2], [0.7, -0.66, 2.4, 1], [-0.7, 0.66, 2.4, 1]]), chest: [[0, 0]], hot: [[0, 0], [0, 0]] },
-    reef: { name: '岩礁の迷路', note: '岩だらけ。弾が通りにくい', isles: maze.concat([[-0.25, -0.02, 3.2], [0.25, 0.02, 3.2]]), chest: [[0, -0.36], [0, 0.36]], hot: null },
-    wild: { name: '群島', note: '毎回ちがう島の配置', isles: null, chest: null, hot: null }
+    isle: { name: '黄金の宝島', note: '大きな島のまわりに宝', isles: [[0, 0, 8.5], [-0.62, -0.5, 3.6], [0.62, 0.5, 3.6], [-0.6, 0.5, 2, 1], [0.6, -0.5, 2, 1], [0, -0.66, 2, 1], [0, 0.66, 2, 1]], chest: [[0, -0.48], [0, 0.48], [-0.36, 0], [0.36, 0]], hot: [[0, -0.42], [0, 0.42], [-0.34, 0], [0.34, 0]] },
+    twin: { name: '双子の海峡', note: '2つの島の間の海峡', isles: [[-0.46, 0, 7], [0.46, 0, 7], [0, -0.6, 2.1, 1], [0, 0.6, 2.1, 1], [-0.46, -0.64, 2, 1], [0.46, 0.64, 2, 1]], chest: [[0, 0]], hot: [[0, 0], [0, -0.32], [0, 0.32]] },
+    atoll: { name: '岩輪の入り江', note: '岩の輪の中の入り江。入口は4つ', isles: ring.concat([[-0.7, -0.66, 3.2], [0.7, 0.66, 3.2], [0.7, -0.66, 2.4, 1], [-0.7, 0.66, 2.4, 1]]), chest: [[0, 0]], hot: [[0, 0], [0, 0]] },
+    reef: { name: '暗礁の浅瀬', note: '岩だらけ。弾が通りにくい', isles: maze.concat([[-0.25, -0.02, 3.2], [0.25, 0.02, 3.2]]), chest: [[0, -0.36], [0, 0.36]], hot: null },
+    wild: { name: '気まぐれ諸島', note: '毎回ちがう島の配置', isles: null, chest: null, hot: null }
   };
 })();
 const TMAP_KEYS = Object.keys(TMAPS);
@@ -1810,9 +1811,9 @@ function setChest(nc) {
     if (me && old.h === me.id) toast('宝箱を落とした！', '#ff8a7a'); else feed(nm(old.h) + ' が宝箱を落とした');
   }
 }
-function hostClaim(s, e) {
+function hostClaim(s, e, far) {
   if (!chest || chest.h || e !== chest.e || noGrab[s.id] > matchT || !s.alive || s.npc) return;
-  if (Math.hypot(s.x - chest.x, s.z - chest.z) > s.half + 7) return;   // (a remote ship's place here is only close to the real one)
+  if (Math.hypot(s.x - chest.x, s.z - chest.z) > (far ? TR.hookRange + 10 : s.half + 7)) return;   // (a remote ship's place here is only close to the real one)
   setChest({ h: s.id, x: chest.x, z: chest.z, e: chest.e + 1 });
 }
 function hostDropChest(id, x, z) {
@@ -1917,9 +1918,7 @@ function updateTreasure(dt) {
       continue;
     }
     for (const c of coins) if (!c.dead && time - c.born > 0.6 && s.axisDist(c.x, c.z) < s.rad + 1.5) {
-      c.dead = true; scene.remove(c.m); takenIds.push(c.i); if (takenIds.length > 40) takenIds.shift(); claimed.add(c.i);
-      t.c++; if (R === 'coins') t.s = t.c;
-      if (s === me) { sfx.coin(); popText(new THREE.Vector3(c.x, 2.4, c.z), '+1', '#ffd23a'); }
+      takeCoin(s, c); if (s === me) { sfx.coin(); popText(new THREE.Vector3(c.x, 2.4, c.z), '+1', '#ffd23a'); }
     }
     if (R === 'haul' && t.c > 0) {
       const p = trPort(s.id);
@@ -1947,6 +1946,39 @@ function trBias(s, x) {
   if (matchTr.r === 'keep') return chest && chest.h === x.id ? 0.3 : 1;
   return 1 / (1 + 0.08 * trOf(x.id).c);
 }
+function takeCoin(s, c) {   // my ship (or my CPU) takes a coin: gone here at once, and the host hears of it
+  const t = trOf(s.id);
+  c.dead = true; scene.remove(c.m); takenIds.push(c.i); if (takenIds.length > 40) takenIds.shift(); claimed.add(c.i);
+  t.c++; if (matchTr.r === 'coins') t.s = t.c;
+}
+// 鉤縄 in treasure: it fishes treasure instead of slowing a ship. Coins ahead are reeled in (up to TR.hookN); in
+// 宝箱キープ a chest afloat ahead is caught from afar; failing that, a treasure-laden foe ahead is snagged and spills it.
+// dry: only say whether it would catch anything (for the CPUs)
+function trHook(s, dry, LG) {
+  const R = matchTr.r, cone = (x, z) => { const d = Math.hypot(x - s.x, z - s.z); return d < TR.hookRange && Math.abs(wrap(Math.atan2(-(z - s.z), x - s.x) - s.h)) < TR.hookCone ? d : -1; };
+  let got = null;
+  if (R === 'keep') { if (chest && !chest.h && !(noGrab[s.id] > matchT) && cone(chest.x, chest.z) >= 0) got = 'chest'; }
+  else { const n = coins.filter((c) => !c.dead && cone(c.x, c.z) >= 0).length; if (n) got = 'coins'; }
+  let foe = null;
+  if (!got) { let bd = 1e9; for (const o of ships) { if (!foeOk(s, o) || !trWorth(o)) continue; const d = cone(o.x, o.z); if (d >= 0 && d < bd) { bd = d; foe = o; } } if (foe) got = 'foe'; }
+  if (dry) return got;
+  s.mb = Math.max(s.mb || 0, 0.6); s.mbK = 1.2;
+  if (s === me) sfx.special();
+  const line = (x, z) => { for (let k = 1; k <= 6; k++) sparksAt(new THREE.Vector3(s.x + (x - s.x) * k / 6, 1.2, s.z + (z - s.z) * k / 6), 3); };
+  if (got === 'chest') {
+    line(chest.x, chest.z);
+    if (isHost) hostClaim(s, chest.e, true); else pushOp(s, ['tc', chest.e, 1]);
+    if (s === me) toast('鉤縄で宝箱を引き寄せた！', '#e7c27a');
+  } else if (got === 'coins') {
+    const list = coins.filter((c) => !c.dead && cone(c.x, c.z) >= 0).sort((a, b) => Math.hypot(a.x - s.x, a.z - s.z) - Math.hypot(b.x - s.x, b.z - s.z)).slice(0, TR.hookN);
+    for (const c of list) { line(c.x, c.z); takeCoin(s, c); }
+    if (s === me) { sfx.coin(list.length); popText(new THREE.Vector3(s.x, 3, s.z), '+' + list.length, '#ffd23a'); toast('鉤縄で金貨を' + list.length + '枚 引き寄せた！', '#e7c27a'); }
+  } else if (got === 'foe') {
+    if (LG) LG.tg = [foe.id]; addRope(s.id, foe.id); pushOp(s, ['g', foe.id]); if (foe.own) hookHit(foe, s);
+    if (s === me) toast('鉤縄で ' + (meta[foe.id] ? meta[foe.id].name : '相手') + ' の宝を引っかけた！', '#e7c27a');
+  } else if (s === me) toast('鉤縄は空振り（前に宝がない）', '#e7c27a');
+  return got;
+}
 function trGoal(s, foe, fd) {
   s.trGo = false; s.trRun = false; s.trSlow = false;
   if (s.npc) return null;
@@ -1965,18 +1997,21 @@ function trGoal(s, foe, fd) {
     }
     if (!chest.h) { const d = Math.hypot(chest.x - s.x, chest.z - s.z); s.trGo = true; s.trRun = d > 25; return { x: chest.x, z: chest.z }; }
     const hs = byId(chest.h);
-    if (hs && !ally(s, hs)) { const d = Math.hypot(hs.x - s.x, hs.z - s.z); if (d > rangeOf(s) * 0.9) { s.trGo = true; s.trRun = d > 24; const f = hs.fwd(); return { x: hs.x + f.x * hs.v * 0.8, z: hs.z + f.z * hs.v * 0.8 }; } }
+    if (hs && !ally(s, hs)) { const d = Math.hypot(hs.x - s.x, hs.z - s.z); if (d > rangeOf(s) * 0.9 || trWorth(hs) && s.bst > 0.6 && d < 22) { s.trGo = true; s.trRun = d > 24; const f = hs.fwd(), k = clamp(d / (Math.abs(s.v) + 6), 0.5, 2.5); return { x: hs.x + f.x * hs.v * k, z: hs.z + f.z * hs.v * k }; } }   // aim where the holder will be when we get there
     return null;
   }
   if (R === 'haul' && t.c > 0) {
     if (!s.trHome) s.trHome = 5 + ((Math.random() * 9) | 0);   // how much each CPU dares to carry before it heads home
     const p = trPort(s.id), dp = Math.hypot(p.x - s.x, p.z - s.z);
-    if (t.c >= s.trHome || MATCH_TIME - matchT < dp / 9 + 6 || (s.hp() < 0.35 && t.c >= 2)) { s.trGo = true; s.trRun = dp > 25; return { x: p.x, z: p.z }; }
+    if (t.c >= s.trHome || MATCH_TIME - matchT < dp / 9 + 6 || (s.hp() < 0.35 && t.c >= 2) || (dp < 30 && t.c >= 3) || (foe && fd < 20 && t.c >= 5)) { s.trGo = true; s.trRun = dp > 25; return { x: p.x, z: p.z }; }
   }
   // the cheapest coin to reach: near, and ahead (one abeam and close is inside the turning circle: a slow-turning hull
   // would only circle it); the coin already chosen is kept unless another is clearly better, so the helm does not dither
   let best = null, bd = 1e9; const tc = 9 / (s.st.turn || 1);
-  for (const c of coins) { const a = Math.abs(wrap(Math.atan2(-(c.z - s.z), c.x - s.x) - s.h)), d = Math.hypot(c.x - s.x, c.z - s.z) * (1 + a * 0.2) + a * tc * (c.i === s.trCoin ? 0.5 : 1) - (c.i === s.trCoin ? 4 : 0); if (d < bd) { bd = d; best = c; } }
+  for (const c of coins) { if (c.dead) continue; const a = Math.abs(wrap(Math.atan2(-(c.z - s.z), c.x - s.x) - s.h)), dist = Math.hypot(c.x - s.x, c.z - s.z); let d = dist * (1 + a * 0.2) + a * tc * (c.i === s.trCoin ? 0.5 : 1) - (c.i === s.trCoin ? 4 : 0);
+    let n = 0; for (const q of coins) if (q !== c && !q.dead && Math.abs(q.x - c.x) < 7 && Math.abs(q.z - c.z) < 7) n++; d -= Math.min(4, n) * 3.5;   // a hoard is worth the trip
+    for (const o of ships) if (o !== s && o.alive && !o.npc && Math.hypot(o.x - c.x, o.z - c.z) < dist * 0.5 - 3) { d += 30; break; }   // someone is nearly on it: look elsewhere
+    if (d < bd) { bd = d; best = c; } }
   s.trCoin = best ? best.i : 0;
   if (foe && fd < rangeOf(s) * 0.75 && s.hp() > 0.4 && trOf(foe.id).c >= 6 && bd > 18) return null;   // a rich foe in range and no coin close: shoot it so it spills
   if (best) {
@@ -2392,7 +2427,7 @@ function aiInput(s, dt) {
     let use = false;
     if (ri === 'gust' || ri === 'gust3' || ri === 'gale') use = (s.trRun && Math.abs(wrap(o.target - s.h)) < 0.35) || held > 14;
     else if (ri === 'mine') use = mine || rich >= 4 || held > 10;
-    else if (ri === 'hook') use = foe && fd < HOOK.range * 0.8 && Math.abs(wrap(head(foe.x, foe.z) - s.h)) < HOOK.cone * 0.8;
+    else if (ri === 'hook') { const g = trHook(s, true); use = held > 16 || g === 'chest' || g === 'foe' || (g === 'coins' && coins.filter((c) => !c.dead && Math.hypot(c.x - s.x, c.z - s.z) < TR.hookRange && Math.abs(wrap(head(c.x, c.z) - s.h)) < TR.hookCone).length >= 3); }
     else if (ri === 'charm') use = mine || rich >= 5 || held > 18;
     else use = held > s.itemWait && aheadIds(s).length > 0;   // kraken, homing, thunder: someone is ahead
     if (use) { o.item = true; s.itemWait = 0; }
@@ -3361,7 +3396,7 @@ function consume() {
       else if (o[1] === 'kr') callKraken(s, o[2]);
       else if (o[1] === 'hm') launchHoming(s, o[2]);
       else if (o[1] === 'th') strikeThunder(s, String(o[2] || '').split(',').filter(Boolean));
-      else if (o[1] === 'tc') { if (isHost) hostClaim(s, o[2]); }
+      else if (o[1] === 'tc') { if (isHost) hostClaim(s, o[2], o[3]); }
       else if (o[1] === 'tx') { if (isHost && chest && chest.h === s.id) hostDropChest(s.id, +o[2], +o[3]); }
       else if (o[1] === 'cd') { if (isHost && trOn()) addCoins(+o[3], +o[4], o[2] | 0, 4, (s.half || 4) + 1.5); } }
     for (const v of sh.vo || []) if (v[0] > s.seenVol) {
@@ -3439,7 +3474,7 @@ function startMatch(seed) {
   teamOn = roster.some((r) => r.tm != null);
   if (matchMode === 'race') buildCourse(COURSES[matchCourse] ? matchCourse : COURSE_KEYS[0], wideFor(roster.length));   // (the roster is the same on every device)
   if (matchMode === 'race') setTimeout(() => { if (raceOn()) toast('コース：' + course.name, '#ffffff'); }, 300);   // (a random draw shows which one it is)
-  else if (matchMode === 'treasure') { buildWorld(seed, roster.length, TMAPS[matchTr.m] && TMAPS[matchTr.m].isles ? TMAPS[matchTr.m] : null); setTimeout(() => { if (trOn()) toast(TR_RULES[matchTr.r].name + '　マップ：' + TMAPS[matchTr.m].name, '#ffffff'); }, 300); }
+  else if (matchMode === 'treasure') { buildWorld(seed, roster.length, TMAPS[matchTr.m] && TMAPS[matchTr.m].isles ? TMAPS[matchTr.m] : null); setTimeout(() => { if (trOn()) toast(TR_RULES[matchTr.r].name + '　海域：' + TMAPS[matchTr.m].name, '#ffffff'); }, 300); }
   else buildWorld(seed, roster.length);
   const ck = matchMode === 'race' ? course.cam : 1; camKs = ck; if (camK !== ck) { camK = ck; camProj(); }
   const grid = matchMode === 'race' ? raceGrid(roster.length) : null;
@@ -3615,7 +3650,7 @@ function renderLobby(others) {
   if (isHost) setLobbyNote(waiting ? '全員の準備完了を待っています（あと' + waiting + '人）' : '');
   setHidden($('lobby-host'), !isHost); setHidden($('lobby-guest'), isHost); setHidden($('b-sail'), !isHost); setHidden($('b-ready'), isHost);
   setText($('lobby-size'), ts ? ts + '対' + ts : (humans + cpus) + ' SHIPS');
-  if (!isHost) { setText($('b-ready'), myReady ? '準備完了を取り消す' : '準備完了'); if ($('b-ready').classList.contains('ghost') !== myReady) $('b-ready').classList.toggle('ghost', myReady); const h = others.find((p) => p.presence && p.presence.host === 1), g = h && h.presence.g, gt = g && g.ts; setLobbyNote(!h ? 'ホスト待ち' : g && g.st !== 'lobby' ? '試合中。次の試合から参加できます' : myReady ? '準備完了！ ホストの出航を待っています' : '船を選んだら「準備完了」を押してね');  setText($('lobby-rule'), 'モード：' + (MODES[g && g.md] || MODES.battle).name + '　' + (g && g.md === 'treasure' && Array.isArray(g.tr) ? 'ルール：' + (TR_RULES[g.tr[0]] || TR_RULES.keep).name + '（' + (g.tr[1] === 'random' ? 'マップはランダム' : (TMAPS[g.tr[1]] || TMAPS.isle).name) + '）' + (gt ? '・チーム戦 ' + gt + '対' + gt : '') : g && g.md === 'race' ? 'ルール：' + (g.ck === 'random' ? RACE_LAPS + '〜3' : ((COURSES[g.ck] || COURSES[COURSE_KEYS[0]]).laps || RACE_LAPS)) + '周レース（' + (g.ck === 'random' ? 'コースはランダム' : (COURSES[g.ck] || COURSES[COURSE_KEYS[0]]).name) + '）' : gt ? 'ルール：チーム戦 ' + gt + '対' + gt + '（チームは出航時に決まる）' : 'ルール：個人戦')); }
+  if (!isHost) { setText($('b-ready'), myReady ? '準備完了を取り消す' : '準備完了'); if ($('b-ready').classList.contains('ghost') !== myReady) $('b-ready').classList.toggle('ghost', myReady); const h = others.find((p) => p.presence && p.presence.host === 1), g = h && h.presence.g, gt = g && g.ts; setLobbyNote(!h ? 'ホスト待ち' : g && g.st !== 'lobby' ? '試合中。次の試合から参加できます' : myReady ? '準備完了！ ホストの出航を待っています' : '船を選んだら「準備完了」を押してね');  setText($('lobby-rule'), 'モード：' + (MODES[g && g.md] || MODES.battle).name + '　' + (g && g.md === 'treasure' && Array.isArray(g.tr) ? 'ルール：' + (TR_RULES[g.tr[0]] || TR_RULES.keep).name + '（' + (g.tr[1] === 'random' ? '海域はランダム' : (TMAPS[g.tr[1]] || TMAPS.isle).name) + '）' + (gt ? '・チーム戦 ' + gt + '対' + gt : '') : g && g.md === 'race' ? 'ルール：' + (g.ck === 'random' ? RACE_LAPS + '〜3' : ((COURSES[g.ck] || COURSES[COURSE_KEYS[0]]).laps || RACE_LAPS)) + '周レース（' + (g.ck === 'random' ? 'コースはランダム' : (COURSES[g.ck] || COURSES[COURSE_KEYS[0]]).name) + '）' : gt ? 'ルール：チーム戦 ' + gt + '対' + gt + '（チームは出航時に決まる）' : 'ルール：個人戦')); }
 }
 // CPUs in an online match: free-for-all up to 3; a team battle fills every empty seat so both sides are even
 const effTeam = () => (gameMode === 'race' ? 0 : teamSize);   // a race is always every ship for itself
@@ -3708,11 +3743,11 @@ for (const b of document.querySelectorAll('.rsel button')) b.onclick = () => { s
 for (const b of document.querySelectorAll('.tsel button')) {
   const k = b.dataset.tk, M = TMAPS[k];
   b.textContent = ''; b.classList.add('ccard'); b.append(tmapThumb(k));
-  const t = document.createElement('b'); t.textContent = M ? M.name : 'ランダム'; const d = document.createElement('small'); d.textContent = M ? M.note : '5つのマップのどれか'; b.append(t, d);
+  const t = document.createElement('b'); t.textContent = M ? M.name : 'ランダム'; const d = document.createElement('small'); d.textContent = M ? M.note : '5つの海域のどれか'; b.append(t, d);
   b.onclick = () => { sfx.click(); trMap = k; try { localStorage.setItem('kp-tmap', trMap); } catch (e) { /* ok */ } renderTr(); };
 }
 renderTr();
-$('b-solo').onclick = () => { sfx.click(); unlockAudio(); startMusic(); shipNext = 'solo'; $('ship-solo').hidden = false; $('ship-title').textContent = gameMode === 'race' ? 'ひとりで（レース）' : gameMode === 'treasure' ? 'ひとりで（宝の奪い合い）' : 'ひとりで（CPU戦）'; renderShipCards($('cards')); show('p-ship'); };
+$('b-solo').onclick = () => { sfx.click(); unlockAudio(); startMusic(); shipNext = 'solo'; $('ship-solo').hidden = false; $('ship-title').textContent = gameMode === 'race' ? 'ひとりで（レース）' : gameMode === 'treasure' ? 'ひとりで（宝取り）' : 'ひとりで（海戦）'; renderShipCards($('cards')); show('p-ship'); };
 $('b-online').onclick = () => { sfx.click(); unlockAudio(); startMusic(); show('p-online'); getRoom().then((r) => { const ok = !!r || typeof WebSocket === 'function' || peerSupported(); $('b-create').disabled = $('b-join').disabled = !ok; $('online-note').textContent = ok ? '' : 'このブラウザでは使えません'; }); };
 $('b-help').onclick = () => { sfx.click(); show('p-help'); };
 $('b-help-back').onclick = $('b-online-back').onclick = $('b-ship-back').onclick = () => { sfx.click(); show('p-title'); };
