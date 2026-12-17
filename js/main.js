@@ -4,11 +4,11 @@
 // with the same seeds, so a ship breaks the same way everywhere. Each device sails its own ship(s); the room's
 // creator (the host) also runs the CPUs, the clock, the map seed, the floating buffs and the sea's threats.
 import * as THREE from 'three';
-import { Grid, hash3, rng, meshGrid } from './voxel.js?v=202612181800';
-import { TYPES, TYPE_KEYS, buildShip, SHIP_HEX, WORLD_HEX, CREWS, GLOW_IDS, buildIsland, buildRock, buildTentacle, buildBarrel, buildCrate, VI } from './designs.js?v=202612181800';
-import { sfx, unlockAudio, startMusic, setMusic, musicIsOn, setMood, musicState, setTrack } from './audio.js?v=202612181800';
-import { Net, getRoom, PeerNet, RelayNet, peerSupported, RECONNECT_T } from './net.js?v=202612181800';
-import { COURSES, COURSE_KEYS, genCourse, RACE_LAPS } from './race.js?v=202612181800';
+import { Grid, hash3, rng, meshGrid } from './voxel.js?v=202612190900';
+import { TYPES, TYPE_KEYS, buildShip, SHIP_HEX, WORLD_HEX, CREWS, GLOW_IDS, buildIsland, buildRock, buildTentacle, buildBarrel, buildCrate, VI } from './designs.js?v=202612190900';
+import { sfx, unlockAudio, startMusic, setMusic, musicIsOn, setMood, musicState, setTrack } from './audio.js?v=202612190900';
+import { Net, getRoom, PeerNet, RelayNet, peerSupported, RECONNECT_T } from './net.js?v=202612190900';
+import { COURSES, COURSE_KEYS, genCourse, RACE_LAPS } from './race.js?v=202612190900';
 window.__started = true;
 
 // ------------------------------------------------------------------ tuning
@@ -1341,7 +1341,9 @@ let ships = [], me = null;                 // me: the ship this device's player 
 const byId = (id) => ships.find((s) => s.id === id);
 const meta = {};                            // per ship id, across respawns: name, crew, type, team, kills-by tally
 // team battle (solo only): teamSize 0 = free-for-all, 2 = 2 vs 2, 3 = 3 vs 3. Team 0 is always the player's side.
-let teamSize = 0, teamOn = false;
+let teamSize = 0, teamN = 2, teamOn = false;   // teamN: how many teams (2, or 3 for 2人×3チーム)
+const TEAM_CREW = [1, 0, 2];   // team 0 sails blue, team 1 red, team 2 green
+const nTeams = () => Math.max(2, ...Object.values(meta).filter((m) => m.team != null).map((m) => m.team + 1));
 const teamOf = (s) => { const m = meta[s.id]; return m && m.team != null ? m.team : null; };
 const ally = (a, b) => { const t = teamOf(a); return t != null && t === teamOf(b); };
 const foeOk = (s, o) => o !== s && o.alive && !o.stale && !(s.npc && o.npc) && !ally(s, o) && !raceDone(s) && !raceDone(o);   // a ship that has crossed the finish line is out of the fight   // the navy patrol does not fight itself, teammates never fight
@@ -1744,7 +1746,7 @@ const trOn = () => matchMode === 'treasure' && (phase === 'play' || phase === 'e
 let chest = null, coins = [], hostCoins = [], coinSeq = 0, nextCoinT = 0, coinWarn = [];   // coinWarn: [{ x, z, t }] where hoards are about to rise (the host also keeps n)   // chest: { h: holder id or '', x, z, e: a number that goes up with every change }
 const noGrab = {};
 const trOf = (id) => (meta[id] ? meta[id].tg || (meta[id].tg = { s: 0, c: 0 }) : { s: 0, c: 0 });
-function trPort(id) { const i = Math.max(0, roster.findIndex((r) => r.i === id)); return world.spawns[i % world.spawns.length]; }
+function trPort(id) { const r0 = roster.find((r) => r.i === id), i = Math.max(0, r0 && r0.tm != null ? roster.findIndex((r) => r.tm === r0.tm) : roster.findIndex((r) => r.i === id)); return world.spawns[i % world.spawns.length]; }   // a team shares its first ship's port
 // the chest: a voxel strongbox with iron corners and a gold band and lock, a gold beam, and a ring on the water when it is free
 const CHEST_GOLD = C('#ffcf3a');
 const chestGeo = (() => {
@@ -1895,7 +1897,8 @@ function trSetup() {   // at the start of a match (after the ships are placed)
   trBoxes();
   if (isHost && matchTr.r === 'keep') { const sp = trSpot(M && M.chest); chest = { h: '', x: r2(sp.x), z: r2(sp.z), e: 1 }; }
   if (isHost && matchTr.r !== 'keep') { for (let k = 0; k < 4; k++) hostCluster(); nextCoinT = 3; }
-  if (matchTr.r === 'haul') roster.forEach((r, i) => {   // each captain's port: a ring in the crew's colour with a flag
+  if (matchTr.r === 'haul') roster.forEach((r, i) => {   // each captain's port (a team's one shared port): a ring in the crew's colour with a flag
+    if (r.tm != null && roster.findIndex((q) => q.tm === r.tm) !== i) return;
     const p = world.spawns[i % world.spawns.length], col = CREWS[r.c] ? CREWS[r.c].css : '#ffffff', g = new THREE.Group();
     const rg = new THREE.Mesh(new THREE.RingGeometry(TR.port - 0.6, TR.port, 40), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.7, depthWrite: false })); rg.rotation.x = -Math.PI / 2; rg.position.y = 0.05; g.add(rg);
     const pole = new THREE.Mesh(new THREE.BoxGeometry(0.25, 7, 0.25), toon('#4a3020')); pole.position.set(TR.port - 0.3, 3.5, 0); g.add(pole);
@@ -3169,7 +3172,7 @@ function drawMinimap(dt) {
     if (Math.sin(time * 10) > 0) for (const w of coinWarn) { mmx.strokeStyle = '#ffd23a'; mmx.lineWidth = 1.5; mmx.beginPath(); mmx.arc(X(w.x), Z(w.z), 4, 0, Math.PI * 2); mmx.stroke(); }   // a hoard about to rise
     for (const b of rboxes) if (b.back <= 0) { mmx.fillStyle = '#ffae2a'; mmx.fillRect(X(b.x) - 1.5, Z(b.z) - 1.5, 3, 3); }
     for (const m of mines) { mmx.fillStyle = '#ff6a3a'; mmx.fillRect(X(m.x) - 1.5, Z(m.z) - 1.5, 3, 3); }
-    if (matchTr.r === 'haul') { mmx.lineWidth = 1.5; roster.forEach((r, i) => { const p = world.spawns[i % world.spawns.length]; mmx.strokeStyle = CREWS[r.c] ? CREWS[r.c].css : '#fff'; mmx.strokeRect(X(p.x) - 4, Z(p.z) - 4, 8, 8); }); mmx.lineWidth = 1; }
+    if (matchTr.r === 'haul') { mmx.lineWidth = 1.5; roster.forEach((r, i) => { if (r.tm != null && roster.findIndex((q) => q.tm === r.tm) !== i) return; const p = world.spawns[i % world.spawns.length]; mmx.strokeStyle = CREWS[r.c] ? CREWS[r.c].css : '#fff'; mmx.strokeRect(X(p.x) - 4, Z(p.z) - 4, 8, 8); }); mmx.lineWidth = 1; }
   }
   // the camera's view
   const vw = FH * camK * innerWidth / innerHeight, vd = FH * camK / Math.sin(PITCH);
@@ -3223,13 +3226,14 @@ function scores() {
 }
 // team totals, the player's team first: [{ tm, k, d }]
 function teamScores() {
-  const t = [{ tm: 0, k: 0, d: 0 }, { tm: 1, k: 0, d: 0 }];
-  for (const r of scores()) if (r.tm === 0 || r.tm === 1) { t[r.tm].k += r.k; t[r.tm].d += r.d; }
+  const t = Array.from({ length: nTeams() }, (_, tm) => ({ tm, k: 0, d: 0 }));
+  for (const r of scores()) if (t[r.tm]) { t[r.tm].k += r.k; t[r.tm].d += r.d; }
   return t;
 }
-const TEAM_COL = (t) => CREWS[t ? 0 : 1].css;   // team 0 sails blue, team 1 red
+const TEAM_COL = (t) => CREWS[TEAM_CREW[t] != null ? TEAM_CREW[t] : 0].css;
 const myTeam = () => (me && teamOf(me)) || 0;
-const teamLabel = (t) => t === myTeam() ? '味方' : '敵';
+const teamLabel = (t) => t === myTeam() ? '味方' : nTeams() > 2 ? CREWS[TEAM_CREW[t]].name + 'チーム' : '敵';   // three teams: the foes go by their colour
+const teamOrder = (ts) => [ts[myTeam()]].concat(ts.filter((t) => t.tm !== myTeam())).filter(Boolean);   // my team first
 function hud(dt) {
   if (toastT > 0) { toastT -= dt; if (toastT <= 0) $('toast').style.opacity = 0; }
   if (bannerT > 0) { bannerT -= dt; if (bannerT <= 0) { $('banner').style.opacity = 0; $('banner').classList.remove('on'); } }
@@ -3271,8 +3275,8 @@ function hud(dt) {
   $('timer').textContent = Math.floor(left / 60) + ':' + String(Math.floor(left % 60)).padStart(2, '0');
   const sc = scores(), sk = sc.map((r) => r.id + r.name + r.crew + ':' + r.k + '/' + r.d).join() + (me ? me.id : '');
   const sb = $('board'); if (sk !== hudBoardKey) { hudBoardKey = sk; sb.textContent = ''; } else sc.length = 0;   // rebuilt only when the ranking changes
-  if (teamOn && sc.length) { const ts = teamScores(), mt = myTeam(); const row = document.createElement('div'); row.className = 'teams'; [ts[mt], ts[1 - mt]].forEach((t, j) => { const n = document.createElement('span'); n.textContent = teamLabel(t.tm) + ' ' + t.k; n.style.color = TEAM_COL(t.tm); row.appendChild(n); if (!j) { const v = document.createElement('i'); v.textContent = '－'; row.appendChild(v); } }); sb.appendChild(row); }
-  sc.forEach((r, i) => { const row = document.createElement('div'); const rk = document.createElement('b'); rk.className = 'rk num'; rk.textContent = teamOn ? teamLabel(r.tm)[0] : i + 1; const dot = document.createElement('i'); dot.className = 'dot'; dot.style.background = CREWS[r.crew].css; const n = document.createElement('span'); n.textContent = r.name; n.style.color = CREWS[r.crew].css; const k = document.createElement('b'); k.className = 'num'; k.textContent = r.k; row.append(rk, dot, n, k); if (me && r.id === me.id) row.className = 'you'; sb.appendChild(row); });
+  if (teamOn && sc.length) { const ts = teamScores(), mt = myTeam(); const row = document.createElement('div'); row.className = 'teams'; teamOrder(ts).forEach((t, j, a) => { const n = document.createElement('span'); n.textContent = teamLabel(t.tm) + ' ' + t.k; n.style.color = TEAM_COL(t.tm); row.appendChild(n); if (j < a.length - 1) { const v = document.createElement('i'); v.textContent = '－'; row.appendChild(v); } }); sb.appendChild(row); }
+  sc.forEach((r, i) => { const row = document.createElement('div'); const rk = document.createElement('b'); rk.className = 'rk num'; rk.textContent = teamOn ? teamLabel(r.tm)[0] : i + 1; if (teamOn) rk.style.color = TEAM_COL(r.tm); const dot = document.createElement('i'); dot.className = 'dot'; dot.style.background = CREWS[r.crew].css; const n = document.createElement('span'); n.textContent = r.name; n.style.color = CREWS[r.crew].css; const k = document.createElement('b'); k.className = 'num'; k.textContent = r.k; row.append(rk, dot, n, k); if (me && r.id === me.id) row.className = 'you'; sb.appendChild(row); });
   const b = s.board;
   $('boardbox').style.display = (b || lastBoard) && phase === 'play' ? 'block' : 'none';
   if (!b && lastBoard) {
@@ -3353,7 +3357,7 @@ function publish() {
   }));
   const pr = { v: 3, q: ++pubSeq, nm: myName || '船長', tp: myType, host: isHost && mode === 'online' ? 1 : 0, rd: myReady ? 1 : 0, pg: pingOut ? pingOut.s : 0, rt: isHost ? 0 : Math.round(myRtt()), sh: phase === 'play' || phase === 'end' ? sh : [], tk: takenIds.slice(-10) };
   if (isHost && !net.p2p) { const po = {}; for (const p of net.others()) if (p.presence && p.presence.pg) po[p.peer] = p.presence.pg; pr.po = po; }
-  if (isHost) pr.g = { m: matchId, st: phase === 'lobby' ? 'lobby' : phase, seed: world.seed, n: roster.length, mt: r2(matchT), ro: roster, it: hostItems, ev, rk: phase === 'end' ? finalRk || scores().map((r) => [r.id, r.k, r.d]) : null, tw: teamWin, tk: finalTeam, ts: effTeam(), md: phase === 'lobby' ? gameMode : matchMode, ck: phase === 'lobby' ? courseKey : matchCourse, tr: phase === 'lobby' ? [trRule, trMap] : [matchTr.r, matchTr.m] };
+  if (isHost) pr.g = { m: matchId, st: phase === 'lobby' ? 'lobby' : phase, seed: world.seed, n: roster.length, mt: r2(matchT), ro: roster, it: hostItems, ev, rk: phase === 'end' ? finalRk || scores().map((r) => [r.id, r.k, r.d]) : null, tw: teamWin, tp: teamPlace, tk: finalTeam, ts: effTeam(), tn: effN(), md: phase === 'lobby' ? gameMode : matchMode, ck: phase === 'lobby' ? courseKey : matchCourse, tr: phase === 'lobby' ? [trRule, trMap] : [matchTr.r, matchTr.m] };
   if (isHost && trOn()) { pr.g.ch = chest ? [chest.h, r2(chest.x), r2(chest.z), chest.e] : null; const co = []; for (const c of hostCoins) co.push(c.i - 100000, Math.round(c.x * 2) / 2, Math.round(c.z * 2) / 2, Math.round(matchT - c.b)); pr.g.co = co; pr.g.cw = coinWarn.flatMap((w) => [w.x, w.z]); }   // flat and short: it goes out 15 times a second
   net.send(pr);
 }
@@ -3453,7 +3457,7 @@ function guestGame(g) {
     syncItems((g.it || []).filter((it) => !takenIds.includes(it.i)));
     if (trOn()) { if (Array.isArray(g.ch) && (!chest || chest.e !== g.ch[3])) setChest({ h: g.ch[0] || '', x: +g.ch[1], z: +g.ch[2], e: g.ch[3] | 0 }); if (Array.isArray(g.co)) { const L = []; for (let k = 0; k + 3 < g.co.length; k += 4) L.push({ i: 100000 + (g.co[k] | 0), x: +g.co[k + 1], z: +g.co[k + 2], a: +g.co[k + 3] }); syncCoins(L); } coinWarn = []; if (Array.isArray(g.cw)) for (let k = 0; k + 1 < g.cw.length; k += 2) coinWarn.push({ x: +g.cw[k], z: +g.cw[k + 1] }); }
     if (g.ev && (!ev || ev.i !== g.ev.i || ev.k.length !== g.ev.k.length)) ev = g.ev;
-    if (g.st === 'end') { if (typeof g.tw === 'number') teamWin = g.tw; if (Array.isArray(g.tk)) finalTeam = g.tk; endSequence(g.rk); }
+    if (g.st === 'end') { if (typeof g.tw === 'number') teamWin = g.tw; if (Array.isArray(g.tp)) teamPlace = g.tp; if (Array.isArray(g.tk)) finalTeam = g.tk; endSequence(g.rk); }
   }
   if (g.st === 'lobby' && phase === 'end') { myReady = false; phase = 'lobby'; clearMatch(); buildWorld((Math.random() * 1e9) | 0, 2); showcase(); show('p-lobby'); }
 }
@@ -3491,7 +3495,7 @@ function raceGrid(n) {
 function startMatch(seed) {
   if (mode !== 'online' || isHost) { matchMode = gameMode; matchCourse = courseKey === 'random' ? COURSE_KEYS[(Math.random() * COURSE_KEYS.length) | 0] : courseKey; matchTr = { r: trRule, m: trMap === 'random' ? TMAP_KEYS[(Math.random() * TMAP_KEYS.length) | 0] : trMap }; }   // the host draws a random course; guests get the drawn one
   setTrack(matchMode === 'race' ? 'race' : 'battle');
-  clearMatch(); finalRk = null; finalTeam = null; teamWin = -1;
+  clearMatch(); finalRk = null; finalTeam = null; teamWin = -1; teamPlace = null;
   teamOn = roster.some((r) => r.tm != null);
   if (matchMode === 'race') buildCourse(COURSES[matchCourse] ? matchCourse : COURSE_KEYS[0], wideFor(roster.length));   // (the roster is the same on every device)
   if (matchMode === 'race') setTimeout(() => { if (raceOn()) toast('コース：' + course.name, '#ffffff'); }, 300);   // (a random draw shows which one it is)
@@ -3519,14 +3523,16 @@ function endMatch() {
   if (raceOn()) { finalRk = raceRank().map((id) => [id, meta[id].rc && meta[id].rc.f != null ? meta[id].rc.f : -1, meta[id].rc ? meta[id].rc.c : 0]); endSequence(finalRk); return; }
   const sc = scores();
   if (teamOn) {   // the winning team's ships first, each team by kills
-    const t = teamScores(), hp = [0, 1].map((j) => ships.reduce((a, x) => a + (x.alive && teamOf(x) === j ? x.hp() : 0), 0));   // last tie-break: the hull left afloat
-    const wt = t[0].k > t[1].k ? 0 : t[1].k > t[0].k ? 1 : t[0].d < t[1].d ? 0 : t[1].d < t[0].d ? 1 : hp[0] > hp[1] + 0.05 ? 0 : hp[1] > hp[0] + 0.05 ? 1 : -1;
-    teamWin = wt; finalTeam = [t[0].k, t[1].k]; sc.sort((a, b) => (b.tm === wt) - (a.tm === wt) || a.tm - b.tm || b.k - a.k || a.d - b.d);
+    const t = teamScores(); for (const x of t) x.hp = ships.reduce((a, s) => a + (s.alive && teamOf(s) === x.tm ? s.hp() : 0), 0);   // last tie-break: the hull left afloat
+    const cmp = (a, b) => b.k - a.k || a.d - b.d || (Math.abs(a.hp - b.hp) > 0.05 ? b.hp - a.hp : 0), order = t.slice().sort(cmp);
+    const wt = order.length > 1 && cmp(order[0], order[1]) === 0 ? -1 : order[0].tm;
+    const place = {}; order.forEach((x, i) => { place[x.tm] = i; });
+    teamWin = wt; teamPlace = order.map((x) => x.tm); finalTeam = t.map((x) => x.k); sc.sort((a, b) => place[a.tm] - place[b.tm] || b.k - a.k || a.d - b.d);
   }
   finalRk = sc.map((r) => [r.id, r.k, r.d]);
   endSequence(finalRk);
 }
-let teamWin = -1, finalRk = null, finalTeam = null;   // finalTeam: team kills frozen when the result was decided (sinkings during the finale do not change it)   // team battle result: the winning team (0 blue, 1 red), -1 = a draw; finalRk: the ranking the host sends
+let teamWin = -1, teamPlace = null, finalRk = null, finalTeam = null;   // finalTeam: team kills frozen when the result was decided (sinkings during the finale do not change it)   // team battle result: the winning team (0 blue, 1 red), -1 = a draw; finalRk: the ranking the host sends
 function endSequence(rk) {
   if (phase === 'end') return;
   phase = 'end'; endT = 0; winnerId = rk && rk[0] ? rk[0][0] : null;
@@ -3550,7 +3556,7 @@ function showResults(rk) {
   if (raceOn()) { raceResults(rk); return; }
   if (teamOn) {
     const ts = finalTeam ? finalTeam.map((k, tm) => ({ tm, k })) : teamScores(), mt = myTeam(), row = document.createElement('div'); row.className = 'rin teams';
-    [ts[mt], ts[1 - mt]].forEach((t, j) => { const n = document.createElement('b'); n.className = 'num'; n.textContent = teamLabel(t.tm) + '  ' + t.k; n.style.color = TEAM_COL(t.tm); row.appendChild(n); if (!j) { const v = document.createElement('span'); v.textContent = 'VS'; row.appendChild(v); } });
+    teamOrder(ts).forEach((t, j, a) => { const n = document.createElement('b'); n.className = 'num'; n.textContent = teamLabel(t.tm) + '  ' + t.k; n.style.color = TEAM_COL(t.tm); row.appendChild(n); if (j < a.length - 1) { const v = document.createElement('span'); v.textContent = 'VS'; row.appendChild(v); } });
     list.appendChild(row);
   }
   (rk || []).forEach(([id, k, d], i) => {
@@ -3564,8 +3570,9 @@ function showResults(rk) {
   });
   const mine = me && (rk || []).find((r) => r[0] === me.id), top = rk && rk[0];
   const tw = teamWin < 0 ? -1 : teamWin === myTeam() ? 0 : 1;   // 0 = my team won
-  $('end-title').textContent = teamOn ? (tw === 0 ? '勝利' : tw === 1 ? '敗北' : '引き分け') : mine && top && mine[1] === top[1] && (mine[2] || 0) === (top[2] || 0) ? '勝利' : '試合終了';
-  if (teamOn) sfx.result(tw === 0 ? 0 : tw === 1 ? rk.length - 1 : 1, rk.length);
+  const tpl = teamPlace ? teamPlace.indexOf(myTeam()) : (tw === 0 ? 0 : 1);   // my team's place (three teams: 2nd of 3 is not quite a loss)
+  $('end-title').textContent = teamOn ? (tw === 0 ? '勝利' : tw < 0 ? '引き分け' : nTeams() > 2 ? (tpl === 1 ? '2位' : '3位') : '敗北') : mine && top && mine[1] === top[1] && (mine[2] || 0) === (top[2] || 0) ? '勝利' : '試合終了';
+  if (teamOn) sfx.result(tw === 0 ? 0 : tw < 0 ? 1 : tpl >= nTeams() - 1 ? rk.length - 1 : 1, rk.length);
   else if (mine) { const better = rk.filter((r) => r[1] > mine[1] || (r[1] === mine[1] && (r[2] || 0) < (mine[2] || 0))).length; sfx.result(better, rk.length); }   // a full tie shares the place
   $('b-again').style.display = isHost ? '' : 'none';
   $('end-note').textContent = isHost ? '' : 'ホスト待ち';
@@ -3594,14 +3601,14 @@ const randType = () => TYPE_KEYS[(Math.random() * TYPE_KEYS.length) | 0];
 function startSolo() {
   mode = 'solo'; isHost = true; net = null;
   // the CPU crews pick their ships at random every match (repeats allowed, but not the very same line-up as last time)
-  const teamSize = effTeam(), nCpu = teamSize ? teamSize * 2 - 1 : cpuCount;
+  const teamSize = effTeam(), nCpu = teamSize ? teamSize * effN() - 1 : cpuCount;
   let pick = [], tries = 0;
   do pick = Array.from({ length: nCpu }, () => randType());   // any ship, repeats allowed
   while (++tries < 12 && lastCpuTypes && pick.slice().sort().join() === lastCpuTypes.slice().sort().join());
   lastCpuTypes = pick;
   if (teamSize) {   // team battle: blue = the player's team, red = the enemy; teammates start side by side
-    roster = [{ i: 'you', nm: myName || 'あなた', tp: myType, c: 1, o: 'local', tm: 0 }];
-    for (let k = 0; k < nCpu; k++) { const tm = k < teamSize - 1 ? 0 : 1, no = tm ? k - teamSize + 2 : k + 1; roster.push({ i: 'cpu' + (k + 1), nm: (tm ? '敵' : '味方') + no, tp: pick[k], c: tm ? 0 : 1, o: '', tm }); }
+    roster = [{ i: 'you', nm: myName || 'あなた', tp: myType, c: TEAM_CREW[0], o: 'local', tm: 0 }];
+    for (let k = 0; k < nCpu; k++) { const tm = k < teamSize - 1 ? 0 : 1 + Math.floor((k - teamSize + 1) / teamSize), no = tm ? k - teamSize + 2 - (tm - 1) * teamSize : k + 1; roster.push({ i: 'cpu' + (k + 1), nm: (tm ? (effN() > 2 ? CREWS[TEAM_CREW[tm]].name : '敵') : '味方') + no, tp: pick[k], c: TEAM_CREW[tm], o: '', tm }); }
   } else {
     roster = [{ i: 'you', nm: myName || 'あなた', tp: myType, c: 0, o: 'local' }];
     for (let k = 0; k < nCpu; k++) roster.push({ i: 'cpu' + (k + 1), nm: 'CPU' + (k + 1), tp: pick[k], c: k + 1, o: '' });
@@ -3662,30 +3669,32 @@ function renderLobby(others) {
     row.append(n, r); list.appendChild(row);
   }); }
   const humans = Math.min(MAX_SHIPS, people.length), waiting = people.slice(0, MAX_SHIPS).filter((p) => !p.rd).length;
-  if (isHost && effTeam() && humans > teamSize * 2) { teamSize = 3; renderTm(); }   // too many captains for 2 vs 2
+  if (isHost && effTeam() && humans > teamSize * effN()) { teamSize = 3; teamN = 2; renderTm(); }   // too many captains for 2 vs 2
   const cpus = lobbyCpus(humans), ts = effTeam();
   setText($('lobby-cpu'), String(cpus));
   const vis = ts ? 'hidden' : ''; if ($('lcpu-minus').style.visibility !== vis) $('lcpu-minus').style.visibility = $('lcpu-plus').style.visibility = vis;
-  for (const b of document.querySelectorAll('#lobby-host .tmsel button')) { const d = +b.dataset.tm === 2 && humans > 4; if (b.disabled !== d) b.disabled = d; }
+  for (const b of document.querySelectorAll('#lobby-host .tmsel button')) { const d = b.dataset.tm === '2' && humans > 4; if (b.disabled !== d) b.disabled = d; }
   const sd = humans + cpus < 2 || waiting > 0; if ($('b-sail').disabled !== sd) $('b-sail').disabled = sd;
   if (isHost) setLobbyNote(waiting ? '全員の準備完了を待っています（あと' + waiting + '人）' : '');
   setHidden($('lobby-host'), !isHost); setHidden($('lobby-guest'), isHost); setHidden($('b-sail'), !isHost); setHidden($('b-ready'), isHost);
-  setText($('lobby-size'), ts ? ts + '対' + ts : (humans + cpus) + ' SHIPS');
-  if (!isHost) { setText($('b-ready'), myReady ? '準備完了を取り消す' : '準備完了'); if ($('b-ready').classList.contains('ghost') !== myReady) $('b-ready').classList.toggle('ghost', myReady); const h = others.find((p) => p.presence && p.presence.host === 1), g = h && h.presence.g, gt = g && g.ts; setLobbyNote(!h ? 'ホスト待ち' : g && g.st !== 'lobby' ? '試合中。次の試合から参加できます' : myReady ? '準備完了！ ホストの出航を待っています' : '船を選んだら「準備完了」を押してね');  setText($('lobby-rule'), 'モード：' + (MODES[g && g.md] || MODES.battle).name + '　' + (g && g.md === 'treasure' && Array.isArray(g.tr) ? 'ルール：' + (TR_RULES[g.tr[0]] || TR_RULES.keep).name + '（' + (g.tr[1] === 'random' ? '海域はランダム' : (TMAPS[g.tr[1]] || TMAPS.isle).name) + '）' + (gt ? '・チーム戦 ' + gt + '対' + gt : '') : g && g.md === 'race' ? 'ルール：' + (g.ck === 'random' ? RACE_LAPS + '〜3' : ((COURSES[g.ck] || COURSES[COURSE_KEYS[0]]).laps || RACE_LAPS)) + '周レース（' + (g.ck === 'random' ? 'コースはランダム' : (COURSES[g.ck] || COURSES[COURSE_KEYS[0]]).name) + '）' : gt ? 'ルール：チーム戦 ' + gt + '対' + gt + '（チームは出航時に決まる）' : 'ルール：個人戦')); }
+  setText($('lobby-size'), ts ? vsText(ts, effN()) : (humans + cpus) + ' SHIPS');
+  if (!isHost) { setText($('b-ready'), myReady ? '準備完了を取り消す' : '準備完了'); if ($('b-ready').classList.contains('ghost') !== myReady) $('b-ready').classList.toggle('ghost', myReady); const h = others.find((p) => p.presence && p.presence.host === 1), g = h && h.presence.g, gt = g && g.ts; setLobbyNote(!h ? 'ホスト待ち' : g && g.st !== 'lobby' ? '試合中。次の試合から参加できます' : myReady ? '準備完了！ ホストの出航を待っています' : '船を選んだら「準備完了」を押してね');  setText($('lobby-rule'), 'モード：' + (MODES[g && g.md] || MODES.battle).name + '　' + (g && g.md === 'treasure' && Array.isArray(g.tr) ? 'ルール：' + (TR_RULES[g.tr[0]] || TR_RULES.keep).name + '（' + (g.tr[1] === 'random' ? '海域はランダム' : (TMAPS[g.tr[1]] || TMAPS.isle).name) + '）' + (gt ? '・チーム戦 ' + vsText(gt, g.tn || 2) : '') : g && g.md === 'race' ? 'ルール：' + (g.ck === 'random' ? RACE_LAPS + '〜3' : ((COURSES[g.ck] || COURSES[COURSE_KEYS[0]]).laps || RACE_LAPS)) + '周レース（' + (g.ck === 'random' ? 'コースはランダム' : (COURSES[g.ck] || COURSES[COURSE_KEYS[0]]).name) + '）' : gt ? 'ルール：チーム戦 ' + vsText(gt, g.tn || 2) + '（チームは出航時に決まる）' : 'ルール：個人戦')); }
 }
 // CPUs in an online match: free-for-all up to 3; a team battle fills every empty seat so both sides are even
-const effTeam = () => (gameMode === 'race' ? 0 : teamSize);   // a race is always every ship for itself
-function lobbyCpus(humans) { const teamSize = effTeam(); return teamSize ? Math.max(0, teamSize * 2 - humans) : Math.min(cpuCount, MAX_SHIPS - humans, 3); }
+const effTeam = () => (gameMode === 'race' ? 0 : teamSize);
+const effN = () => (effTeam() ? teamN : 0);
+const vsText = (ts, n) => Array(n || 2).fill(ts).join('対');   // 2対2, 3対3, 2対2対2   // a race is always every ship for itself
+function lobbyCpus(humans) { const teamSize = effTeam(); return teamSize ? Math.max(0, teamSize * effN() - humans) : Math.min(cpuCount, MAX_SHIPS - humans, 3); }
 function hostStart() {
   const others = net.others().filter((p) => p.presence && p.presence.v === 3).slice(0, MAX_SHIPS - 1);
   roster = [{ i: 'h-' + net.me, nm: myName || '船長', tp: myType, c: 0, o: net.me }];
   others.forEach((p, i) => roster.push({ i: 'h-' + p.peer, nm: String(p.presence.nm || '船長').slice(0, 10), tp: TYPES[p.presence.tp] ? p.presence.tp : 'brig', c: i + 1, o: p.peer }));
-  if (effTeam() && roster.length > teamSize * 2) teamSize = 3;
+  if (effTeam() && roster.length > teamSize * effN()) { teamSize = 3; teamN = 2; }
   const cpus = lobbyCpus(roster.length);
   for (let k = 0; k < cpus; k++) roster.push({ i: 'cpu' + (k + 1), nm: 'CPU' + (k + 1), tp: randType(), c: roster.length, o: '' });
   if (effTeam()) {   // captains alternate blue / red (the host is blue), CPUs fill the short side; each team starts side by side
-    const n = [0, 0];
-    roster.forEach((r, i) => { const tm = r.o ? (i % 2) : (n[0] <= n[1] ? 0 : 1); if (n[tm] >= teamSize) r.tm = 1 - tm; else r.tm = tm; n[r.tm]++; r.c = r.tm ? 0 : 1; });
+    const N = effN(), n = Array(N).fill(0), least = () => n.indexOf(Math.min(...n));
+    roster.forEach((r, i) => { let tm = r.o ? (i % N) : least(); if (n[tm] >= teamSize) tm = least(); r.tm = tm; n[tm]++; r.c = TEAM_CREW[tm]; });
     roster.sort((a, b) => a.tm - b.tm);
   }
   matchId++; startMatch((Math.random() * 1e9) | 0);
@@ -3800,11 +3809,12 @@ function renderLv() { for (const b of document.querySelectorAll('.lvsel button')
 for (const b of document.querySelectorAll('.lvsel button')) b.onclick = () => { sfx.click(); cpuLevel = +b.dataset.lv; renderLv(); };
 renderLv();
 function renderTm() {
-  for (const b of document.querySelectorAll('.tmsel button')) b.classList.toggle('on', +b.dataset.tm === teamSize);
-  const ts = effTeam(); $('cpu-n').textContent = ts ? ts * 2 - 1 : cpuCount;
+  const cur = teamSize ? (teamN > 2 ? teamSize + 'x' + teamN : String(teamSize)) : '0';
+  for (const b of document.querySelectorAll('.tmsel button')) b.classList.toggle('on', b.dataset.tm === cur);
+  const ts = effTeam(); $('cpu-n').textContent = ts ? ts * effN() - 1 : cpuCount;
   $('cpu-minus').style.visibility = $('cpu-plus').style.visibility = ts ? 'hidden' : '';
 }
-for (const b of document.querySelectorAll('.tmsel button')) b.onclick = () => { sfx.click(); teamSize = +b.dataset.tm; renderTm(); if (phase === 'lobby' && net) renderLobby(net.others()); };
+for (const b of document.querySelectorAll('.tmsel button')) b.onclick = () => { sfx.click(); const [a, n] = b.dataset.tm.split('x'); teamSize = +a; teamN = +(n || 2); renderTm(); if (phase === 'lobby' && net) renderLobby(net.others()); };
 for (const el of document.querySelectorAll('.mi')) el.innerHTML = pixArt(MENU_ICONS[el.dataset.ic], MENU_PAL);
 $('sp-pips').innerHTML = '<i></i><i></i><i></i>';
 renderShipCards($('lobby-cards'));
@@ -3847,4 +3857,4 @@ function frame() {
   renderer.setRenderTarget(null); renderer.render(postScene, postCam);
 }
 let AUTO = false, PAUSED = false, BOARD_AI = true;   // test hook: let the CPU sail the player's ship
-window.game = { tr: () => ({ r: matchTr.r, m: matchTr.m, chest, coins: coins.length, cl: coins.map((c) => [c.x, c.z, Math.round(time - c.born)]), hc: hostCoins.length, sc: Object.fromEntries(Object.keys(meta).filter((id) => !meta[id].npc).map((id) => [id, Object.assign({}, trOf(id))])) }), setTr: (r, m) => { trRule = r; trMap = m; renderTr(); }, trTune: TR, itemLog: (on) => (on ? (ITEMLOG = []) : ITEMLOG), prog: (id) => raceProg(id), rank: () => raceRank(), traffic: TRAFFIC, mode: (m) => { gameMode = m; renderModes(); }, get course() { return course; }, get cam() { return camera; }, rc: (id) => rcOf(id), courseKey: (k) => { courseKey = k; }, race: () => (raceOn() ? raceRank().map((id) => [id, Object.assign({}, meta[id].rc)]) : null), noBoost: (v) => { NO_BOOST = v; }, stats: () => SIM, ram: (o) => { if (o.dv != null) RAM_DV = o.dv; if (o.r != null) RAM_R = o.r; if (o.k != null) RAM_K = o.k; if (o.y != null) RAM_Y = o.y; }, latComp: (v) => { LAT_COMP = v; }, ballFF: (v) => { BALL_FF = v; }, get balls() { return [...P.balls.items, ...P.gballs.items]; }, linkDelay, team: (n) => { teamSize = n; }, teamScores, get teamWin() { return teamWin; }, hold: (v) => { START_HOLD = v; }, give: (t, s = me) => { if (AMMO[t] || BUFFS[t]) applyItem(s, t); }, music: musicState, setBoardAI: (v) => { BOARD_AI = v; }, setHitHook: (f) => { HIT_HOOK = f; }, get world() { return world; }, tune: (o) => { if (o.w != null) HULL_W = o.w; if (o.k != null) FLOOD_K = o.k; if (o.d != null) FLOOD_DMG = o.d; if (o.bf != null) BOARD_FLOOD = o.bf; if (o.cd != null) CALM_DELAY = o.cd; if (o.sr != null) SAFE_R = o.sr; }, bounty: () => { const b = bountyNow(); return b.length ? b : null; }, pause: (v) => { PAUSED = v; }, get battles() { return [...battles.values()].map((b) => ({ t: b.t, done: b.done, line: b.line, sol: Object.values(SOL).reduce((a, v) => a + v.body.items.length, 0) })); }, startCustom: (types, tms) => { mode = 'solo'; isHost = true; net = null; roster = types.map((t, i) => ({ i: i ? 'cpu' + i : 'you', nm: i ? 'CPU' + i : 'あなた', tp: t, c: tms ? (tms[i] ? 0 : 1) : i, o: i ? '' : 'local', tm: tms ? tms[i] : undefined })); startMatch((Math.random() * 1e9) | 0); me = byId('you'); for (const s of ships) { s.own = true; s.cpu = s !== me; } }, setAuto: (v) => { AUTO = v; }, pump: (n) => { for (let i = 0; i < n; i++) { if (net) consume(); update(STEP); if (net && i % 4 === 0) publish(); } }, hostStart: () => hostStart(), enterRoom, get net() { return net; }, get ships() { return ships; }, get me() { return me; }, step: (n) => { for (let i = 0; i < n; i++) update(STEP); }, fire, touch, keys, get state() { return { phase, mode, matchT, ev, items: items.length, n: ships.length, aw: world.aw }; }, startSolo, setEvent: (t) => { ev = { i: ++evSeq, t, x: 0, z: 0, s: matchT, d: t === 'navy' ? 45 : 20, w: 0.5, k: [] }; nextEvT = matchT + 999; if (t === 'navy') spawnNavy(); }, scores, renderer };
+window.game = { tr: () => ({ r: matchTr.r, m: matchTr.m, chest, coins: coins.length, cl: coins.map((c) => [c.x, c.z, Math.round(time - c.born)]), hc: hostCoins.length, sc: Object.fromEntries(Object.keys(meta).filter((id) => !meta[id].npc).map((id) => [id, Object.assign({}, trOf(id))])) }), setTr: (r, m) => { trRule = r; trMap = m; renderTr(); }, trTune: TR, itemLog: (on) => (on ? (ITEMLOG = []) : ITEMLOG), prog: (id) => raceProg(id), rank: () => raceRank(), traffic: TRAFFIC, mode: (m) => { gameMode = m; renderModes(); }, get course() { return course; }, get cam() { return camera; }, rc: (id) => rcOf(id), courseKey: (k) => { courseKey = k; }, race: () => (raceOn() ? raceRank().map((id) => [id, Object.assign({}, meta[id].rc)]) : null), noBoost: (v) => { NO_BOOST = v; }, stats: () => SIM, ram: (o) => { if (o.dv != null) RAM_DV = o.dv; if (o.r != null) RAM_R = o.r; if (o.k != null) RAM_K = o.k; if (o.y != null) RAM_Y = o.y; }, latComp: (v) => { LAT_COMP = v; }, ballFF: (v) => { BALL_FF = v; }, get balls() { return [...P.balls.items, ...P.gballs.items]; }, linkDelay, team: (n, k = 2) => { teamSize = n; teamN = k; }, teamPlace: () => teamPlace, roster: () => roster, teamScores, get teamWin() { return teamWin; }, hold: (v) => { START_HOLD = v; }, give: (t, s = me) => { if (AMMO[t] || BUFFS[t]) applyItem(s, t); }, music: musicState, setBoardAI: (v) => { BOARD_AI = v; }, setHitHook: (f) => { HIT_HOOK = f; }, get world() { return world; }, tune: (o) => { if (o.w != null) HULL_W = o.w; if (o.k != null) FLOOD_K = o.k; if (o.d != null) FLOOD_DMG = o.d; if (o.bf != null) BOARD_FLOOD = o.bf; if (o.cd != null) CALM_DELAY = o.cd; if (o.sr != null) SAFE_R = o.sr; }, bounty: () => { const b = bountyNow(); return b.length ? b : null; }, pause: (v) => { PAUSED = v; }, get battles() { return [...battles.values()].map((b) => ({ t: b.t, done: b.done, line: b.line, sol: Object.values(SOL).reduce((a, v) => a + v.body.items.length, 0) })); }, startCustom: (types, tms) => { mode = 'solo'; isHost = true; net = null; roster = types.map((t, i) => ({ i: i ? 'cpu' + i : 'you', nm: i ? 'CPU' + i : 'あなた', tp: t, c: tms ? TEAM_CREW[tms[i]] : i, o: i ? '' : 'local', tm: tms ? tms[i] : undefined })); startMatch((Math.random() * 1e9) | 0); me = byId('you'); for (const s of ships) { s.own = true; s.cpu = s !== me; } }, setAuto: (v) => { AUTO = v; }, pump: (n) => { for (let i = 0; i < n; i++) { if (net) consume(); update(STEP); if (net && i % 4 === 0) publish(); } }, hostStart: () => hostStart(), enterRoom, get net() { return net; }, get ships() { return ships; }, get me() { return me; }, step: (n) => { for (let i = 0; i < n; i++) update(STEP); }, fire, touch, keys, get state() { return { phase, mode, matchT, ev, items: items.length, n: ships.length, aw: world.aw }; }, startSolo, setEvent: (t) => { ev = { i: ++evSeq, t, x: 0, z: 0, s: matchT, d: t === 'navy' ? 45 : 20, w: 0.5, k: [] }; nextEvT = matchT + 999; if (t === 'navy') spawnNavy(); }, scores, renderer };
