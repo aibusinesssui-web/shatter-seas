@@ -310,6 +310,10 @@ export const sfx = {
       timpani(t + 0.84, 55, 0.35, out);
     }
   },
+  coin(n = 1) {                                  // a coin picked up: a bright two-note ching (a bigger haul rings longer)
+    if (!ok()) return; const t = AC.currentTime;
+    [1568, 2093].concat(n > 3 ? [2637] : []).forEach((f, i) => tone(t + i * 0.05, 0.12, 'square', f, f, 0.045));
+  },
   pop() { if (!ok()) return; const t = AC.currentTime; tone(t, 0.25, 'sine', 300, 900, 0.06); noise(t + 0.05, 0.5, 'highpass', 4000, 2000, 0.06); },
   sting(kind) {                                 // a low brass chord that swells when a threat arrives
     if (!ok() || !musicOn) return; const t = AC.currentTime, root = { storm: 73.42, kraken: 61.74, whirl: 82.41, navy: 98 }[kind] || 73.42;

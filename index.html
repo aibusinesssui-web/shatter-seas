@@ -76,7 +76,11 @@
   #tidehud.go { color: #7dff9a; }
   #racepos { position: fixed; left: 50%; top: 74px; transform: translateX(-50%); font-size: 20px; color: #fff6c8; padding: 2px 14px 3px; white-space: nowrap; pointer-events: none; }
   body.race-mode .tmrow { display: none; }
-  .row.crow { display: none; } body.race-mode .row.crow { display: flex; }   /* .row (below) would otherwise show it in battle mode */
+  .row.crow { display: none; } body.race-mode .row.crow { display: flex; }
+  .row.trrow, p.trrow { display: none; } body.treasure-mode .row.trrow { display: flex; } body.treasure-mode p.trrow { display: block; }
+  .row.mrow { flex-direction: column; gap: 4px; } .row.mrow > span:first-child { align-self: flex-start; color: var(--dim); font-size: 13px; }
+  .trnote { margin: -4px 0 2px; font-size: 12px; color: var(--dim); text-align: center; }
+  #trhud { position: fixed; left: 50%; top: 74px; transform: translateX(-50%); font-size: 16px; font-weight: 700; color: #fff0b8; padding: 2px 14px 3px; white-space: nowrap; pointer-events: none; }   /* .row (below) would otherwise show it in battle mode */
   #ping { position: fixed; left: 50%; top: 50px; transform: translateX(-50%); font-size: 12px; padding: 1px 8px; background: rgba(5, 16, 28, .65); pointer-events: none; }
   #timer { position: fixed; left: 50%; top: 8px; transform: translateX(-50%); font-size: 22px; color: var(--brass3); padding: 4px 18px 5px; }
   #rside { position: fixed; right: 8px; top: 8px; display: grid; gap: 6px; justify-items: end; }
@@ -139,7 +143,7 @@
   .menu button .mi { width: 38px; height: 38px; display: grid; place-items: center; background: #05101c; box-shadow: inset 0 0 0 2px var(--brass), inset 0 0 0 4px #05101c; clip-path: polygon(5px 0, calc(100% - 5px) 0, 100% 5px, 100% calc(100% - 5px), calc(100% - 5px) 100%, 5px 100%, 0 calc(100% - 5px), 0 5px); }
   .menu button .mi svg { width: 30px; height: 30px; }
   .menu button .lb { flex: 1; text-align: center; margin-right: 38px; }
-  .lvsel, .tmsel, .csel { display: inline-flex; gap: 0; } .csel { flex-wrap: wrap; max-width: 420px; } .lvsel button, .tmsel button, .csel button { min-height: 34px; padding: 2px 10px; font-size: 13px; white-space: nowrap; background: rgba(5,16,28,.65); color: var(--dim); box-shadow: inset 0 0 0 2px #3d5f80; clip-path: none; }
+  .lvsel, .tmsel, .csel, .rsel { display: inline-flex; gap: 0; } .csel { flex-wrap: wrap; max-width: 420px; } .lvsel button, .tmsel button, .csel button, .rsel button { min-height: 34px; padding: 2px 10px; font-size: 13px; white-space: nowrap; background: rgba(5,16,28,.65); color: var(--dim); box-shadow: inset 0 0 0 2px #3d5f80; clip-path: none; }
   .row.crow { flex-direction: column; gap: 4px; } .row.crow > span:first-child { align-self: flex-start; color: var(--dim); font-size: 13px; }
   .csel { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; max-width: 460px; width: 100%; }
   .csel button.ccard { display: flex; flex-direction: column; align-items: stretch; gap: 1px; padding: 4px 4px 5px; min-height: 0; white-space: normal; line-height: 1.15; text-align: left; }
@@ -148,7 +152,7 @@
   .csel button.ccard.on { box-shadow: inset 0 0 0 3px #ffe08a, 0 0 0 1px #c99a2a; background: rgba(40,32,12,.85); color: #ffe9b0; } .csel button.ccard.on b { color: #ffe08a; }
   @media (max-width: 420px) { .ccard small { display: none; } .ccard b { font-size: 11.5px; } }
   @media (max-height: 520px) { .csel { grid-template-columns: repeat(5, minmax(0, 1fr)); max-width: 600px; gap: 4px; } .ccard small { display: none; } .ccard b { font-size: 11px; } }
-  .lvsel button.on, .tmsel button.on, .csel button.on { background: linear-gradient(180deg, #ffe08a, var(--brass) 55%, #c99a2a); color: #1a1208; box-shadow: inset 0 -3px 0 var(--brass2); }
+  .lvsel button.on, .tmsel button.on, .csel button.on, .rsel button.on { background: linear-gradient(180deg, #ffe08a, var(--brass) 55%, #c99a2a); color: #1a1208; box-shadow: inset 0 -3px 0 var(--brass2); }
   #banner.big { font-size: clamp(56px, 20vh, 150px); top: 30%; color: #fff0b8; letter-spacing: .2em; }
   #confetti { position: fixed; inset: 0; pointer-events: none; overflow: hidden; z-index: 4; }
   #confetti i { position: absolute; top: -20px; width: 9px; height: 14px; animation: fall 3.4s linear forwards; }
@@ -228,7 +232,7 @@
   @media (orientation: portrait) and (pointer: coarse) { #rotate { display: flex; } }
   @media (max-height: 460px) {
     #me { width: 150px; padding: 6px 10px 8px; gap: 2px; font-size: 11px; } .bar { height: 6px; } #me-name { font-size: 12px; }
-    #board { font-size: 11px; min-width: 110px; padding: 6px 10px; } #timer { font-size: 16px; padding: 2px 12px; } #ping { top: 36px; font-size: 11px; } #racepos { top: 56px; font-size: 15px; padding: 1px 10px; } #tidehud { top: 84px; font-size: 13px; }
+    #board { font-size: 11px; min-width: 110px; padding: 6px 10px; } #timer { font-size: 16px; padding: 2px 12px; } #ping { top: 36px; font-size: 11px; } #racepos { top: 56px; font-size: 15px; padding: 1px 10px; } #trhud { top: 56px; font-size: 13px; padding: 1px 10px; } #tidehud { top: 84px; font-size: 13px; }
     #minimap { width: 120px; } #b-special { width: 84px; height: 84px; } #b-boost { right: 112px; bottom: 16px; width: 64px; height: 64px; } #b-boost b { font-size: 15px; }
     .panel { padding: 10px 14px 12px; } .card .pv { aspect-ratio: auto; height: 46px; object-fit: contain; } .stat { margin-top: 0; }
     .tag { margin: 8px 0 12px; } .menu button { min-height: 44px; font-size: 16px; } 
@@ -263,6 +267,7 @@
   <div id="ping" class="num" hidden>Ping ---</div>
   <div id="racepos" class="plate num" hidden></div>
   <div id="tidehud" class="plate num" hidden></div>
+  <div id="trhud" class="plate" hidden></div>
   <div id="rside"><div id="mm" class="plate"><canvas id="minimap" width="150" height="100"></canvas></div><div id="board" class="plate"></div></div>
   <div id="feed"></div>
   <div id="boardbox" class="plate"><div id="tug-v">互角！</div><div class="tug"><u id="tap-me" style="width:50%"></u><span class="mark">勝ち</span></div><div class="tug-n"><b id="tug-me" class="num">0</b><span id="tap-left">右側を連打！</span><b id="tug-op" class="num">0</b></div></div>
@@ -283,7 +288,7 @@
       <div class="shards"><i style="left:-4%;top:58%;--c:#c8904a;--dx:-10px;--dy:6px"></i><i style="left:101%;top:30%;--c:#f2ecdc;width:8px;height:8px;--dx:12px;--dy:-6px;animation-delay:-1s"></i><i style="left:47%;top:-12%;--c:#ffd870;width:7px;height:7px;--dx:4px;--dy:-12px;animation-delay:-2s"></i><i style="left:97%;top:84%;--c:#8a5a32;--dx:10px;--dy:8px;animation-delay:-.5s"></i><i style="left:12%;top:-8%;--c:#ff7a2a;width:6px;height:6px;--dx:-6px;--dy:-10px;animation-delay:-1.6s"></i></div>
     </div>
     <div class="tag">SHATTER SEAS</div>
-    <div class="modesel" id="modesel" role="group" aria-label="モード"><button data-md="battle">対戦</button><button data-md="race">レース<small>2周</small></button><button data-md="treasure">宝の奪い合い<small>準備中</small></button></div>
+    <div class="modesel" id="modesel" role="group" aria-label="モード"><button data-md="battle">対戦</button><button data-md="race">レース</button><button data-md="treasure">宝の奪い合い</button></div>
     <div class="menu">
       <button id="b-solo"><span class="mi" data-ic="solo"></span><span class="lb">ひとりで</span></button>
       <button class="alt" id="b-online"><span class="mi" data-ic="online"></span><span class="lb">オンライン</span></button>
@@ -297,6 +302,9 @@
     <div id="ship-solo">
       <div class="row tmrow"><span>ルール</span><span class="tmsel"><button data-tm="0">個人戦</button><button data-tm="2">チーム 2対2</button><button data-tm="3">チーム 3対3</button></span></div>
       <div class="row crow"><span>コース</span><span class="csel"><button data-ck="storm">嵐の群島</button><button data-ck="crescent">三日月の入り江</button><button data-ck="eight">8の字の環礁</button><button data-ck="volcano">火山の湾</button><button data-ck="river">大河の急流</button><button data-ck="fog">霧の難破船墓場</button><button data-ck="coral">珊瑚の迷路</button><button data-ck="lair">クラーケンの巣</button><button data-ck="random">ランダム</button></span></div>
+      <div class="row trrow"><span>宝のルール</span><span class="rsel"><button data-tr="keep">大宝箱</button><button data-tr="coins">金貨集め</button><button data-tr="haul">持ち帰り</button></span></div>
+      <p class="trrow trnote"></p>
+      <div class="row trrow mrow"><span>マップ</span><span class="csel tsel"><button data-tk="isle">宝島</button><button data-tk="twin">双子島</button><button data-tk="atoll">環礁</button><button data-tk="reef">岩礁の迷路</button><button data-tk="wild">群島</button><button data-tk="random">ランダム</button></span></div>
       <div class="row"><span>CPU</span><button class="sm ghost" id="cpu-minus">－</button><b id="cpu-n" class="num" style="font-weight:400;font-size:22px;min-width:1.5em">2</b><button class="sm ghost" id="cpu-plus">＋</button><span class="lvsel"><button data-lv="0">よわい</button><button data-lv="1">ふつう</button><button data-lv="2">つよい</button></span></div>
       <div class="row"><button class="ghost" id="b-ship-back">もどる</button><button id="b-go">出航</button></div>
     </div>
@@ -317,6 +325,9 @@
     <div id="lobby-host">
       <div class="row tmrow"><span>ルール</span><span class="tmsel"><button data-tm="0">個人戦</button><button data-tm="2">チーム 2対2</button><button data-tm="3">チーム 3対3</button></span></div>
       <div class="row crow"><span>コース</span><span class="csel"><button data-ck="storm">嵐の群島</button><button data-ck="crescent">三日月の入り江</button><button data-ck="eight">8の字の環礁</button><button data-ck="volcano">火山の湾</button><button data-ck="river">大河の急流</button><button data-ck="fog">霧の難破船墓場</button><button data-ck="coral">珊瑚の迷路</button><button data-ck="lair">クラーケンの巣</button><button data-ck="random">ランダム</button></span></div>
+      <div class="row trrow"><span>宝のルール</span><span class="rsel"><button data-tr="keep">大宝箱</button><button data-tr="coins">金貨集め</button><button data-tr="haul">持ち帰り</button></span></div>
+      <p class="trrow trnote"></p>
+      <div class="row trrow mrow"><span>マップ</span><span class="csel tsel"><button data-tk="isle">宝島</button><button data-tk="twin">双子島</button><button data-tk="atoll">環礁</button><button data-tk="reef">岩礁の迷路</button><button data-tk="wild">群島</button><button data-tk="random">ランダム</button></span></div>
       <div class="row"><span>CPU</span><button class="sm ghost" id="lcpu-minus">－</button><b id="lobby-cpu" class="num" style="font-weight:400;font-size:22px;min-width:1.5em">2</b><button class="sm ghost" id="lcpu-plus">＋</button><span class="lvsel"><button data-lv="0">よわい</button><button data-lv="1">ふつう</button><button data-lv="2">つよい</button></span><span class="num" id="lobby-size" style="color:var(--dim)"></span></div>
     </div>
     <div id="lobby-guest" hidden>
@@ -337,11 +348,12 @@
     <h2>あそびかた</h2>
     <div class="help">
       <p><b>操作</b>：画面の左半分をドラッグで移動、右半分をタップで大砲（乗り込み中は連打）。遠いと帆、近いと喫水線を狙う。キーボードは矢印 / WASD、Space、特殊弾は F。</p>
-      <p><b>モード</b>：タイトル画面で選ぶ。オンラインではホストのモードで遊ぶ。「宝の奪い合い」は準備中。</p>
+      <p><b>モード</b>：タイトル画面で選ぶ。オンラインではホストのモードで遊ぶ。</p>
+      <p><b>宝の奪い合い</b>：3分間、お宝を多く手にした船の勝ち。帆の全開（体当たり）も使える。ルールは3つから選ぶ。<b>大宝箱</b>：宝箱はひとつだけ。船で触れると奪え、持っている間1秒ごとに1点（持つと少し遅くなる）。撃たれる・体当たりされる・沈むと後ろに落とし（大型船は1発目は耐える）、落とした船はしばらく拾えない。<b>金貨集め</b>：海に湧く金貨を拾った枚数で勝負。撃たれると2割、沈むと半分をこぼし、相手が拾える。<b>持ち帰り</b>：拾った金貨は自分の港（色の輪と旗）に入ると得点になる。積むほど船が重くなり、沈むと積荷を全部落とす。水面の矢印が宝箱・金貨・港を指す。マップは宝島・双子島・環礁・岩礁の迷路・群島（毎回ちがう）・ランダムから選ぶ。</p>
       <p><b>レース</b>：岩礁に囲まれた水路を、光る柱のゲートの順に2周（8の字の環礁は3周）。水面の矢印が次のゲートを指す。船ごとにレース用の性能（最高速・加速・旋回・重さ）がある。大きく曲がり続けると帆に風がたまり（青→橙の火花）、まっすぐに戻した瞬間に加速する。<b>体当たり</b>：帆を全開（Q／全開ボタン）にして、前の船に船首からぶつけると相手がよろめく。狙える船の足元に黄色の輪が出て、全開中に相手より十分速ければ赤い輪（灰色なら速さが足りない）。前の船の真後ろにつくと追い風に乗って速くなる。金色の宝箱でアイテム（<b>2個まで</b>持てる。右下のボタン（E）で古い方から使い、次のアイテムはボタン右上に小さく出る）：砲弾（特殊弾2発。右側タップ／Spaceで撃つ）、追い風の瓶、三連の瓶（3回使える）、大追い風、機雷樽、鉤縄、守りのお守り（12秒間、1回だけ攻撃を防ぐ）、追尾砲弾（すぐ前の船に当たる）、クラーケンの角笛（1位を捕まえる）、雷雲（前の船すべてに落雷）。<b>順位が後ろほど強いアイテムが出る</b>（1位はお守り・機雷・砲弾など、最下位は雷雲・角笛・大追い風など）。攻撃アイテムでよろめいたときは、順位が後ろの船ほど早く立ち直る。宝箱は取られても0.5秒で戻る。ゴールはスタートと同じ白黒の塔のゲート（GOAL の旗）。最終ラップでは残りの距離が出る。ゲートを外して通り過ぎると知らせが出るので、矢印の方へ戻って通り直す。スタートは全員横一列で、並び順は毎回くじ引き。コース：<b>嵐の群島</b>（風の帯・大渦・砦の砲撃・大波ジャンプ）、<b>三日月の入り江</b>（潮で沈む砂州の近道）、<b>8の字の環礁</b>（3周。小さい輪は大渦のまわりを流れに乗って回る。戻ると後ろの船が交差点を横切ってくるので出会い頭に注意。交差点では水面の矢印が進む方へ並ぶ。北の曲がり角は干潮の間だけ砂州を越えて近道できる）、<b>火山の湾</b>（噴火すると海峡に噴石が降る。赤い輪から逃げる。間欠泉が噴いている間に乗るとジャンプして近道）、<b>大河の急流</b>（川の真ん中ほど流れが速い。運河の水門は信号が緑の間だけ開く）、<b>霧の難破船墓場</b>（霧で自分のまわりしか見えない。灯台の光が通った所だけ一瞬見える。沈没船に注意）、<b>珊瑚の迷路</b>（くねる本道を、細い裂け目2本と干潮の砂州でまっすぐ近道できる。北の裂け目には珊瑚の岩）、<b>クラーケンの巣</b>（水面に赤い輪と泡が出たら、そこから触手が飛び出して道をふさぎ、最後に水路を横に叩く。巻き込まれるとよろめく）、<b>ランダム</b>（出航のときに8コースから1つ選ばれる）。Qで帆を全開。沈んでも最後のゲートからすぐ復帰。</p>
       <p><b>コース</b>：<b>嵐の群島</b>は大きな群島を一周する長いコース。追い風の帯（白い筋）に乗ると速い／逆走すると遅い。大渦はふちを流れに沿って回ると加速、中心に入るとはじき出される。砦の砲撃は赤い輪の場所に落ちる。岩の間の近道は狭い。大波の近道は全速で波に乗ると岩礁を飛び越えられる（遅いと岩の切れ目を通るしかない）。2周目は嵐が来て風が逆向きになり、潮が引いて砂州でふさがれていた近道が開く。<b>三日月の入り江</b>は細い水路とシケインの多い技術コース。湾を横切る近道は砂州が数秒ごとに沈んだり出たりする（2列が順番に沈むので、速さを保てば続けて抜けられる）。入口の信号が<b>緑</b>なら今入れば通れる、<b>赤</b>なら閉じている、点滅は切り替わる直前。近づくと画面上部に残り秒数も出る。参加が5隻以上だと水路が少し広くなる。西の角には大渦、東の角には岩の隙間の近道。</p>
       <p><b>巻き返し</b>：1位から大きく離されると「追い潮」に乗って速くなる（差が大きいほど速い、最大+12%。順位表示の横に出る）。後ろの順位ではクラーケンの角笛が出ることがあり、使うと1位の船をクラーケンが捕まえる（大追い風中は効かない）。<b>重さ</b>：ぶつかったとき、重い船ほど相手を押しのけ、相手を長くよろめかせる。</p>
-      <p><b>勝敗</b>：3分間の撃沈数。沈んでもすぐ復活。</p>
+      <p><b>勝敗</b>：対戦は3分間の撃沈数。沈んでもすぐ復活。</p>
       <p><b>大砲</b>：撃たれて壊れた砲は撃てない（片舷が全滅すると警告が出る）。木材を拾うと大砲から優先して直る。バフは16秒続く。</p>
       <p><b>耐久</b>：上のゲージが0で沈没。船体が壊れたり浸水したりすると減る。浸水しているほど受けるダメージが増える（満水近くで最大1.8倍）。近くに敵がいない状態で1.5秒被弾しないと乗組員が喫水線の穴の応急修理と排水を始める。乗り込み中は浸水が1/3に遅くなり、ほかの船からのダメージは半分。</p>
       <p><b>拾う</b>：木材で修理。光の柱の樽はバフ（連射・火薬・追い風・修理・鉄壁・遠眼鏡）、木箱は特殊弾（炸裂・鎖・火炎・散弾・穿孔／右下で発射）。</p>
@@ -366,7 +378,7 @@
 <script type="importmap">
 { "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.187.0/build/three.module.js" } }
 </script>
-<script type="module" src="js/main.js?v=202612171300"></script>
+<script type="module" src="js/main.js?v=202612171500"></script>
 <script>
   setTimeout(function () { if (!window.__started) { var e = document.getElementById('err'); e.style.display = 'flex'; e.textContent = '3D描画を開始できませんでした。通信状態を確かめて、もう一度開いてください。'; } }, 15000);
 </script>

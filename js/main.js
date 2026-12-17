@@ -4,11 +4,11 @@
 // with the same seeds, so a ship breaks the same way everywhere. Each device sails its own ship(s); the room's
 // creator (the host) also runs the CPUs, the clock, the map seed, the floating buffs and the sea's threats.
 import * as THREE from 'three';
-import { Grid, hash3, rng, meshGrid } from './voxel.js?v=202612171300';
-import { TYPES, TYPE_KEYS, buildShip, SHIP_HEX, WORLD_HEX, CREWS, GLOW_IDS, buildIsland, buildRock, buildTentacle, buildBarrel, buildCrate, VI } from './designs.js?v=202612171300';
-import { sfx, unlockAudio, startMusic, setMusic, musicIsOn, setMood, musicState, setTrack } from './audio.js?v=202612171300';
-import { Net, getRoom, PeerNet, RelayNet, peerSupported, RECONNECT_T } from './net.js?v=202612171300';
-import { COURSES, COURSE_KEYS, genCourse, RACE_LAPS } from './race.js?v=202612171300';
+import { Grid, hash3, rng, meshGrid } from './voxel.js?v=202612171500';
+import { TYPES, TYPE_KEYS, buildShip, SHIP_HEX, WORLD_HEX, CREWS, GLOW_IDS, buildIsland, buildRock, buildTentacle, buildBarrel, buildCrate, VI } from './designs.js?v=202612171500';
+import { sfx, unlockAudio, startMusic, setMusic, musicIsOn, setMood, musicState, setTrack } from './audio.js?v=202612171500';
+import { Net, getRoom, PeerNet, RelayNet, peerSupported, RECONNECT_T } from './net.js?v=202612171500';
+import { COURSES, COURSE_KEYS, genCourse, RACE_LAPS } from './race.js?v=202612171500';
 window.__started = true;
 
 // ------------------------------------------------------------------ tuning
@@ -261,7 +261,7 @@ function shadeIsles(force) {   // the sea shader draws shallows and surf for at 
   pick.forEach((is, i) => seaU.uIsl.value[i].set(is.x, is.z, is.r - (is.rock ? 0.2 : 0.4), 0));
   seaU.uNI.value = pick.length;
 }
-function buildWorld(seed, n) {
+function buildWorld(seed, n, lay) {   // lay: a fixed map (treasure mode) instead of random islands
   for (const m of world.meshes) { scene.remove(m); if (m.userData.dispose) m.geometry.dispose(); }
   world.meshes = []; world.seed = seed; course = null; seaU.uReef.value = 0; seaU.uNSh.value = 0; setTheme(null);
   const r = rng(seed), k = Math.sqrt(Math.max(2, n) / 2);
@@ -274,6 +274,15 @@ function buildWorld(seed, n) {
   }
   const isles = [];
   const fits = (x, z, R) => isles.every((o) => Math.hypot(o.x - x, o.z - z) > o.r + R + 9) && world.spawns.every((s) => Math.hypot(s.x - x, s.z - z) > R + 13) && Math.abs(x) < world.aw - R - 6 && Math.abs(z) < world.az - R - 6;
+  if (lay) {   // map points are fractions of the arena; sizes grow a little with the arena; anything on a start point is left out
+    const sc = clamp(k, 1, 1.3);
+    for (const [fx, fz, R, rock] of lay.isles) {
+      const x = fx * world.aw, z = fz * world.az, rr = rock ? R : R * sc;
+      if (world.spawns.some((s) => Math.hypot(s.x - x, s.z - z) < rr + 11)) continue;
+      isles.push({ x, z, r: rr, rock: !!rock, seed: (r() * 1e9) | 0, rot: r() * 6.28 });
+    }
+    world.isles = isles; meshIsles(); return;
+  }
   const big = 1 + Math.round(n * 0.7), rocks = 3 + n * 2;
   for (let t = 0; t < 400 && isles.length < big; t++) {
     const R = isles.length === 0 ? 7 + r() * 2 : 3.6 + r() * 4.4;
@@ -1475,12 +1484,13 @@ function ownHit(s, x, y, z, r, by, dirL, kind = 0) {
   h.k = kind;
   pushOp(s, ['h', h.x, h.y, h.z, h.r, h.sd, h.dx, h.dz, h.by, kind]);
   applyHit(s, h);
+  if (by) trHit(s, by);
 }
 // ------------------------------------------------------------------ full sail (boost) and ramming
 // 【ブーストの長さ】 BOOST.t s on a full gauge, 【溜まる時間】 BOOST.fill s from empty, 【最高速の倍率】 BOOST.mult.
 // While the sails are full the guns are secured (no firing, no reloading) and the helm is heavier: speed costs firepower.
 // game modes. 対戦 is the classic battle (no full sail, no ramming, no streak fanfare); the others are being built.
-const MODES = { battle: { name: '対戦', ready: true, boost: false, streak: false }, race: { name: 'レース', ready: true, boost: true, streak: false }, treasure: { name: '宝の奪い合い', ready: false, boost: true, streak: true } };
+const MODES = { battle: { name: '対戦', ready: true, boost: false, streak: false }, race: { name: 'レース', ready: true, boost: true, streak: false }, treasure: { name: '宝の奪い合い', ready: true, boost: true, streak: true } };
 let gameMode = (() => { try { const m = localStorage.getItem('kp-mode'); return MODES[m] && MODES[m].ready ? m : 'battle'; } catch (e) { return 'battle'; } })();
 let matchMode = 'battle';   // the mode of the match being played (a guest takes the host's)
 const modeOf = () => MODES[matchMode] || MODES.battle;
@@ -1680,6 +1690,290 @@ function openWater(r, margin) {
     if (world.isles.every((is) => Math.hypot(is.x - x, is.z - z) > is.r + 4)) return { x, z };
   }
   return { x: 0, z: 0 };
+}
+
+// ------------------------------------------------------------------ 宝の奪い合い: three rules (大宝箱 / 金貨集め / 持ち帰り) on a choice of maps
+// The host owns the treasure itself (who holds the chest, the coins on the water); every ship's owner keeps its own
+// score and sends it with the ship (tg), like kills. Taking the chest goes through the host (a claim op); letting go of
+// it, or spilling coins, is the owner's call (it is the owner who decides the hits on its ship).
+const TR = { rate: 1, slow: 0.86, top: 9, regrab: 2.5, safe: 1.5, cap: 12, per: 3, every: 2.4, hitCd: 0.8, hitLoss: 0.2, sinkLoss: 0.5, port: 8, weight: 0.006 };
+// 【大宝箱：1秒の得点】【大宝箱を持つ船の速さ】【それより速い船は持つとこの速さまで落ちる】【落とした船が拾い直せない秒数】【奪った直後に落とさない秒数】【金貨の基本数】【1隻ふえるごとの金貨】
+// 【金貨が湧く間隔】【被弾でこぼす間隔】【被弾でこぼす割合】【沈没でこぼす割合（持ち帰りは全部）】【港の半径】【金貨1枚の重さ（持ち帰り）】
+const TR_RULES = {
+  keep: { name: '大宝箱', unit: '秒', note: '宝箱をひとつ奪い合う。持っている間だけ得点。撃たれると落とす' },
+  coins: { name: '金貨集め', unit: '枚', note: '海に湧く金貨を拾った数で勝負。撃たれるとこぼす' },
+  haul: { name: '持ち帰り', unit: '枚', note: '金貨を自分の港（色の輪）に運ぶと得点。積むほど重く、沈むと全部落とす' }
+};
+// maps: islands [x, z, r, rock] in fractions of the arena (rock 1 keeps its size, 2 grows with the arena), where the
+// chest may start, and where coins gather (hot spots); 群島 is a new random layout every match
+const TMAPS = (() => {
+  const ring = [];
+  for (let i = 0; i < 14; i++) if (![0, 4, 7, 11].includes(i)) { const a = i / 14 * Math.PI * 2; ring.push([Math.cos(a) * 0.4, Math.sin(a) * 0.46, 2.1, 2]); }
+  const maze = [];
+  [-0.64, -0.38, -0.13, 0.13, 0.38, 0.64].forEach((x, i) => [-0.52, -0.2, 0.12, 0.44].forEach((z, j) => { if ((i + j) % 2 === 0) maze.push([x, z + (i % 2 ? 0.08 : 0), 1.9, 2]); }));
+  return {
+    isle: { name: '宝島', note: '大きな島のまわりに宝', isles: [[0, 0, 8.5], [-0.62, -0.5, 3.6], [0.62, 0.5, 3.6], [-0.6, 0.5, 2, 1], [0.6, -0.5, 2, 1], [0, -0.66, 2, 1], [0, 0.66, 2, 1]], chest: [[0, -0.48], [0, 0.48], [-0.36, 0], [0.36, 0]], hot: [[0, -0.42], [0, 0.42], [-0.34, 0], [0.34, 0]] },
+    twin: { name: '双子島', note: '2つの島の間の海峡', isles: [[-0.46, 0, 7], [0.46, 0, 7], [0, -0.6, 2.1, 1], [0, 0.6, 2.1, 1], [-0.46, -0.64, 2, 1], [0.46, 0.64, 2, 1]], chest: [[0, 0]], hot: [[0, 0], [0, -0.32], [0, 0.32]] },
+    atoll: { name: '環礁', note: '岩の輪の中の入り江。入口は4つ', isles: ring.concat([[-0.7, -0.66, 3.2], [0.7, 0.66, 3.2], [0.7, -0.66, 2.4, 1], [-0.7, 0.66, 2.4, 1]]), chest: [[0, 0]], hot: [[0, 0], [0, 0]] },
+    reef: { name: '岩礁の迷路', note: '岩だらけ。弾が通りにくい', isles: maze.concat([[-0.25, -0.02, 3.2], [0.25, 0.02, 3.2]]), chest: [[0, -0.36], [0, 0.36]], hot: null },
+    wild: { name: '群島', note: '毎回ちがう島の配置', isles: null, chest: null, hot: null }
+  };
+})();
+const TMAP_KEYS = Object.keys(TMAPS);
+let trRule = 'keep', trMap = 'isle';
+try { const a = localStorage.getItem('kp-tr'), b = localStorage.getItem('kp-tmap'); if (TR_RULES[a]) trRule = a; if (TMAPS[b] || b === 'random') trMap = b; } catch (e) { /* storage may be off */ }
+let matchTr = { r: 'keep', m: 'isle' };   // the treasure match being played (a guest takes the host's)
+const trOn = () => matchMode === 'treasure' && (phase === 'play' || phase === 'end');
+let chest = null, coins = [], hostCoins = [], coinSeq = 0, nextCoinT = 0;   // chest: { h: holder id or '', x, z, e: a number that goes up with every change }
+const noGrab = {};
+const trOf = (id) => (meta[id] ? meta[id].tg || (meta[id].tg = { s: 0, c: 0 }) : { s: 0, c: 0 });
+function trPort(id) { const i = Math.max(0, roster.findIndex((r) => r.i === id)); return world.spawns[i % world.spawns.length]; }
+// the chest: a voxel strongbox with iron corners and a gold band and lock, a gold beam, and a ring on the water when it is free
+const CHEST_GOLD = C('#ffcf3a');
+const chestGeo = (() => {
+  const g = new Grid(9, 8, 7);
+  for (let y = 0; y < 8; y++) for (let x = 0; x < 9; x++) for (let z = 0; z < 7; z++) {
+    if (y === 6 && (z === 0 || z === 6)) continue; if (y === 7 && (z < 2 || z > 4)) continue;   // a rounded lid
+    const edge = (x === 0 || x === 8) + (z === 0 || z === 6 || (y === 6 && (z === 1 || z === 5)) || (y === 7)) + (y === 0) >= 2;
+    const band = y === 4 || (x === 4 && y >= 2), lock = x === 4 && z === 0 && (y === 3 || y === 4);
+    g.set(x, y, z, lock || band ? 42 : edge ? 41 : (y % 2 ? 40 : 43));
+  }
+  return meshGrid(g, (id) => (id === 42 ? CHEST_GOLD : worldColor(id)), 0.27, 4.5, 0, 3.5).geo;
+})();
+const chestG = new THREE.Group();
+{
+  const m = new THREE.Mesh(chestGeo, voxMat); m.castShadow = true; chestG.add(m);
+  const beam = new THREE.Mesh(beamGeo, new THREE.MeshBasicMaterial({ color: '#ffd23a', transparent: true, opacity: 0.42, depthWrite: false, blending: THREE.AdditiveBlending })); beam.scale.set(2.2, 1.3, 2.2); chestG.add(beam);
+  const rg = new THREE.Mesh(new THREE.RingGeometry(2.1, 2.6, 32), new THREE.MeshBasicMaterial({ color: '#ffd23a', transparent: true, opacity: 0.85, depthWrite: false })); rg.rotation.x = -Math.PI / 2; rg.position.y = 0.06; chestG.add(rg);
+  chestG.userData.ring = rg; chestG.visible = false; scene.add(chestG);
+}
+const coinGeo = new THREE.CylinderGeometry(0.95, 0.95, 0.22, 16);   // lying flat, so the camera above sees the whole face
+const coinMat = new THREE.MeshBasicMaterial({ color: '#ffe066', toneMapped: false }), coinRimGeo = new THREE.TorusGeometry(0.95, 0.13, 6, 16), coinRimMat = new THREE.MeshBasicMaterial({ color: '#c88a10', toneMapped: false });
+function syncCoins(list) {
+  const want = new Set(); for (const l of list) if (!takenIds.includes(l.i)) want.add(l.i);
+  for (const c of coins) if (!want.has(c.i)) { scene.remove(c.m); c.dead = true; }
+  coins = coins.filter((c) => !c.dead);
+  if (coins.length === want.size) return;
+  const have = new Set(coins.map((c) => c.i));
+  for (const l of list) if (want.has(l.i) && !have.has(l.i)) {
+    const m = new THREE.Mesh(coinGeo, coinMat); { const rim = new THREE.Mesh(coinRimGeo, coinRimMat); rim.rotation.x = Math.PI / 2; m.add(rim); } m.position.set(l.x, 0.8, l.z); m.scale.setScalar(0.01); scene.add(m);
+    coins.push({ i: l.i, x: l.x, z: l.z, m, born: time });
+  }
+}
+const coinOk = (x, z) => Math.abs(x) < world.aw - 4 && Math.abs(z) < world.az - 4 && islesNear(x, z).every((c) => Math.hypot(c.x - x, c.z - z) > c.r + 2);
+function addCoins(x, z, n, spread, minD = 0) {   // host: n coins around x, z (one that would sit on land goes a little further out)
+  for (let k = 0; k < n; k++) {
+    let px = x, pz = z;
+    for (let t = 0; t < 8; t++) { const a = Math.random() * 6.283, d = (minD + spread * Math.random()) * (1 + t * 0.3); px = x + Math.cos(a) * d; pz = z + Math.sin(a) * d; if (coinOk(px, pz)) break; }
+    if (!coinOk(px, pz)) { const o = openWater(Math.random, 6); px = o.x; pz = o.z; }
+    hostCoins.push({ i: 100000 + ++coinSeq, x: r2(px), z: r2(pz) });
+  }
+}
+function hostCluster() {   // a little hoard of 3 to 5 coins, often at one of the map's hot spots
+  const M = TMAPS[matchTr.m], hot = M && M.hot;
+  let x, z;
+  if (hot && Math.random() < 0.6) { const h = hot[(Math.random() * hot.length) | 0]; x = h[0] * world.aw + rnd(-8, 8); z = h[1] * world.az + rnd(-6, 6); }
+  else { const o = openWater(Math.random, 8); x = o.x; z = o.z; }
+  addCoins(x, z, 3 + ((Math.random() * 3) | 0), 2.8);
+}
+function trSpot(list) {
+  if (list && list.length) { const p = list[(Math.random() * list.length) | 0], x = p[0] * world.aw, z = p[1] * world.az; if (coinOk(x, z)) return { x, z }; }
+  return openWater(Math.random, 12);
+}
+// a change of holder: everyone hears about it
+function setChest(nc) {
+  const old = chest; chest = nc;
+  if (!old || !nc || old.h === nc.h) return;
+  const nm = (id) => (meta[id] ? meta[id].name : '?');
+  if (nc.h) {
+    const s = byId(nc.h);
+    if (s) { s.trSafe = time + TR.safe; ring(new THREE.Vector3(s.x, 0, s.z), 18, 4, 1, 0.3); }
+    if (me && nc.h === me.id) { banner('宝箱を奪った！', 1.6); sfx.buff(); } else { feed(nm(nc.h) + ' が宝箱を奪った'); if (s) sfx.coin(4); }
+  } else if (old.h) {
+    splash(new THREE.Vector3(nc.x, 0.5, nc.z), 14, false);
+    if (me && old.h === me.id) toast('宝箱を落とした！', '#ff8a7a'); else feed(nm(old.h) + ' が宝箱を落とした');
+  }
+}
+function hostClaim(s, e) {
+  if (!chest || chest.h || e !== chest.e || noGrab[s.id] > matchT || !s.alive || s.npc) return;
+  if (Math.hypot(s.x - chest.x, s.z - chest.z) > s.half + 7) return;   // (a remote ship's place here is only close to the real one)
+  setChest({ h: s.id, x: chest.x, z: chest.z, e: chest.e + 1 });
+}
+function hostDropChest(id, x, z) {
+  let px = clamp(x, -world.aw + 5, world.aw - 5), pz = clamp(z, -world.az + 5, world.az - 5);
+  for (let t = 0; t < 10 && !coinOk(px, pz); t++) { px += rnd(-5, 5); pz += rnd(-5, 5); }
+  if (!coinOk(px, pz)) { const o = openWater(Math.random, 8); px = o.x; pz = o.z; }
+  noGrab[id] = matchT + TR.regrab;
+  setChest({ h: '', x: r2(px), z: r2(pz), e: chest.e + 1 });
+}
+// my ship (or a CPU I sail) lets go: the chest falls astern, or some of the coins aboard spill around it
+function trDrop(s, sink) {
+  if (!trOn() || s.npc || !s.own) return;
+  if (matchTr.r === 'keep') {
+    if (!chest || chest.h !== s.id || s.trLostE === chest.e) return;
+    if (!sink && s.trSafe > time) return;
+    if (!sink && s.size >= 1.1 && s.trHold !== chest.e) { s.trHold = chest.e; if (s === me) toast('大きな船体で宝箱を守った！ 次は落とす', '#ffd23a'); return; }   // a big hull keeps the chest through the first hit
+    s.trLostE = chest.e;
+    const f = s.fwd(), x = s.x - f.x * (s.half + 3), z = s.z - f.z * (s.half + 3);
+    if (isHost) hostDropChest(s.id, x, z); else pushOp(s, ['tx', r2(x), r2(z)]);
+    return;
+  }
+  const t = trOf(s.id); if (t.c <= 0) return;
+  const n = sink ? (matchTr.r === 'haul' ? t.c : Math.ceil(t.c * TR.sinkLoss)) : Math.min(t.c, Math.max(1, Math.round(t.c * TR.hitLoss)));
+  t.c -= n; if (matchTr.r === 'coins') t.s = t.c;
+  if (isHost) addCoins(s.x, s.z, n, 4, s.half + 1.5); else pushOp(s, ['cd', n, r2(s.x), r2(s.z)]);
+  if (s === me && !sink) toast('金貨を' + n + '枚こぼした！', '#ff8a7a');
+}
+function trHit(s, by) {   // my ship was struck by another ship's shot or bow
+  if (!trOn() || !by || by === s.id || s.trHitT > time) return;
+  const b = byId(by); if (b && ally(s, b)) return;
+  s.trHitT = time + TR.hitCd; trDrop(s, false);
+}
+function trSpeed(s) {
+  if (!trOn()) return 1;
+  if (matchTr.r === 'keep') return chest && chest.h === s.id ? TR.slow * Math.min(1, TR.top / s.st.speed) : 1;   // a heavy chest: a fast hull loses more of its edge
+  if (matchTr.r === 'haul') return 1 - Math.min(0.18, trOf(s.id).c * TR.weight);
+  return 1;
+}
+function trSetup() {   // at the start of a match (after the ships are placed)
+  trClear();
+  if (!trOn()) return;
+  const M = TMAPS[matchTr.m];
+  if (isHost && matchTr.r === 'keep') { const sp = trSpot(M && M.chest); chest = { h: '', x: r2(sp.x), z: r2(sp.z), e: 1 }; }
+  if (isHost && matchTr.r !== 'keep') { for (let k = 0; k < 4; k++) hostCluster(); nextCoinT = 3; }
+  if (matchTr.r === 'haul') roster.forEach((r, i) => {   // each captain's port: a ring in the crew's colour with a flag
+    const p = world.spawns[i % world.spawns.length], col = CREWS[r.c] ? CREWS[r.c].css : '#ffffff', g = new THREE.Group();
+    const rg = new THREE.Mesh(new THREE.RingGeometry(TR.port - 0.6, TR.port, 40), new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.7, depthWrite: false })); rg.rotation.x = -Math.PI / 2; rg.position.y = 0.05; g.add(rg);
+    const pole = new THREE.Mesh(new THREE.BoxGeometry(0.25, 7, 0.25), toon('#4a3020')); pole.position.set(TR.port - 0.3, 3.5, 0); g.add(pole);
+    const flag = new THREE.Mesh(new THREE.BoxGeometry(2.6, 1.6, 0.12), toon(col)); flag.position.set(TR.port + 1, 6.1, 0); g.add(flag);
+    g.position.set(p.x, 0, p.z); scene.add(g); world.meshes.push(g);
+  });
+}
+function trClear() {
+  for (const c of coins) scene.remove(c.m); coins = []; hostCoins = []; chest = null; coinSeq = 0; nextCoinT = 0; chestG.visible = false;
+  for (const k in noGrab) delete noGrab[k];
+}
+function updateTreasure(dt) {
+  if (!trOn()) { if (chestG.visible) chestG.visible = false; return; }
+  const R = matchTr.r, play = phase === 'play' && holdT <= 0;
+  if (isHost && play) {
+    if (R !== 'keep') {
+      const cap = TR.cap + TR.per * ships.filter((s) => !s.npc).length;
+      if (matchT >= nextCoinT && hostCoins.length < cap) { nextCoinT = matchT + TR.every * rnd(0.7, 1.3); hostCluster(); }
+    } else if (chest && chest.h) {
+      const hs = byId(chest.h);
+      if (hs) { chest.x = r2(hs.x); chest.z = r2(hs.z); } else hostDropChest(chest.h, chest.x, chest.z);   // the holder left the match
+    }
+  }
+  if (isHost) { hostCoins = hostCoins.filter((c) => !claimed.has(c.i)); syncCoins(hostCoins); }
+  if (play) for (const s of ships) {
+    if (!s.own || !s.alive || s.npc) continue;
+    const t = trOf(s.id);
+    if (R === 'keep' && chest) {
+      if (chest.h === s.id) { if (s.trLostE !== chest.e) t.s += TR.rate * dt; }
+      else if (!chest.h && !(noGrab[s.id] > matchT) && s.axisDist(chest.x, chest.z) < s.rad + 2) {
+        if (isHost) hostClaim(s, chest.e); else if (!(s.trClaimT > time)) { s.trClaimT = time + 0.4; pushOp(s, ['tc', chest.e]); }
+      }
+      continue;
+    }
+    for (const c of coins) if (!c.dead && time - c.born > 0.6 && s.axisDist(c.x, c.z) < s.rad + 1.5) {
+      c.dead = true; scene.remove(c.m); takenIds.push(c.i); if (takenIds.length > 40) takenIds.shift(); claimed.add(c.i);
+      t.c++; if (R === 'coins') t.s = t.c;
+      if (s === me) { sfx.coin(); popText(new THREE.Vector3(c.x, 2.4, c.z), '+1', '#ffd23a'); }
+    }
+    if (R === 'haul' && t.c > 0) {
+      const p = trPort(s.id);
+      if (Math.hypot(s.x - p.x, s.z - p.z) < TR.port + 1) {
+        const n = t.c; t.s += n; t.c = 0; s.trHome = 0;
+        if (s === me) { banner(n + '枚 持ち帰り！', 1.6); sfx.coin(5); setTimeout(() => sfx.buff(), 120); burstConfetti(8 + Math.min(20, n)); } else if (n >= 3) feed((meta[s.id] ? meta[s.id].name : '?') + ' が ' + n + '枚 持ち帰った');
+        ring(new THREE.Vector3(p.x, 0, p.z), 20, TR.port, 1, 0.4);
+      }
+    }
+  }
+  coins = coins.filter((c) => !c.dead);
+  for (const c of coins) { const a = Math.min(1, (time - c.born) / 0.35); c.m.scale.setScalar(a < 1 ? a * (1.3 - 0.3 * a) : 1); c.m.position.y = 0.8 + Math.sin(time * 3 + c.i) * 0.15; c.m.rotation.x = Math.sin(time * 2.2 + c.i) * 0.6; c.m.rotation.z = Math.cos(time * 1.7 + c.i) * 0.4; }
+  if (coins.length && Math.random() < dt * 4) { const c = coins[(Math.random() * coins.length) | 0]; P.sparks.add({ p: new THREE.Vector3(c.x + rnd(-0.6, 0.6), 1.2, c.z + rnd(-0.6, 0.6)), v: new THREE.Vector3(0, rnd(1, 2), 0), t: 0, life: 0.5, color: CHEST_GOLD }); }
+  if (R === 'keep' && chest) {
+    const hs = chest.h ? byId(chest.h) : null;
+    chestG.visible = true; chestG.userData.ring.visible = !hs;
+    if (hs) { chestG.position.set(hs.x, deckY(hs) + 2.6 + Math.sin(time * 4) * 0.15, hs.z); chestG.rotation.y = hs.h; }
+    else { chestG.position.set(chest.x, 0.15 + Math.sin(time * 2) * 0.12, chest.z); chestG.rotation.y += dt * 0.7; chestG.userData.ring.scale.setScalar(1 + Math.sin(time * 4) * 0.1); }
+    if (Math.random() < dt * 6) P.sparks.add({ p: chestG.position.clone().add(new THREE.Vector3(rnd(-1.2, 1.2), rnd(0.5, 2), rnd(-1.2, 1.2))), v: new THREE.Vector3(0, rnd(1, 3), 0), t: 0, life: rnd(0.4, 0.8), color: CHEST_GOLD });
+  } else if (chestG.visible) chestG.visible = false;
+}
+// the CPUs: where to sail for the treasure (null: leave it to the battle logic, which then hunts the preferred foe)
+function trBias(s, x) {
+  if (!trOn()) return 1;
+  if (matchTr.r === 'keep') return chest && chest.h === x.id ? 0.3 : 1;
+  return 1 / (1 + 0.08 * trOf(x.id).c);
+}
+function trGoal(s, foe, fd) {
+  s.trGo = false; s.trRun = false; s.trSlow = false;
+  if (s.npc) return null;
+  const R = matchTr.r, t = trOf(s.id);
+  if (R === 'keep') {
+    if (!chest) return null;
+    if (chest.h === s.id) {   // run: away from the foes nearby, drawn back toward the middle so it does not pin itself in a corner
+      let ax = -s.x / world.aw * 0.05, az = -s.z / world.az * 0.05;
+      for (const o of ships) if (o !== s && o.alive && !o.npc && !ally(s, o)) { const d = Math.max(1, Math.hypot(o.x - s.x, o.z - s.z)); if (d < 45) { const w = 1 / Math.max(6, d); ax += (s.x - o.x) / d * w; az += (s.z - o.z) / d * w; } }
+      const L = Math.hypot(ax, az) || 1; s.trGo = true; s.trRun = fd < 22;
+      return { x: s.x + ax / L * 20, z: s.z + az / L * 20 };
+    }
+    if (!chest.h) { const d = Math.hypot(chest.x - s.x, chest.z - s.z); s.trGo = true; s.trRun = d > 25; return { x: chest.x, z: chest.z }; }
+    const hs = byId(chest.h);
+    if (hs && !ally(s, hs)) { const d = Math.hypot(hs.x - s.x, hs.z - s.z); if (d > rangeOf(s) * 0.9) { s.trGo = true; s.trRun = d > 24; const f = hs.fwd(); return { x: hs.x + f.x * hs.v * 0.8, z: hs.z + f.z * hs.v * 0.8 }; } }
+    return null;
+  }
+  if (R === 'haul' && t.c > 0) {
+    if (!s.trHome) s.trHome = 5 + ((Math.random() * 9) | 0);   // how much each CPU dares to carry before it heads home
+    const p = trPort(s.id), dp = Math.hypot(p.x - s.x, p.z - s.z);
+    if (t.c >= s.trHome || MATCH_TIME - matchT < dp / 9 + 6 || (s.hp() < 0.35 && t.c >= 2)) { s.trGo = true; s.trRun = dp > 25; return { x: p.x, z: p.z }; }
+  }
+  // the cheapest coin to reach: near, and ahead (one abeam and close is inside the turning circle: a slow-turning hull
+  // would only circle it); the coin already chosen is kept unless another is clearly better, so the helm does not dither
+  let best = null, bd = 1e9; const tc = 9 / (s.st.turn || 1);
+  for (const c of coins) { const a = Math.abs(wrap(Math.atan2(-(c.z - s.z), c.x - s.x) - s.h)), d = Math.hypot(c.x - s.x, c.z - s.z) * (1 + a * 0.2) + a * tc * (c.i === s.trCoin ? 0.5 : 1) - (c.i === s.trCoin ? 4 : 0); if (d < bd) { bd = d; best = c; } }
+  s.trCoin = best ? best.i : 0;
+  if (foe && fd < rangeOf(s) * 0.75 && s.hp() > 0.4 && trOf(foe.id).c >= 6 && bd > 18) return null;   // a rich foe in range and no coin close: shoot it so it spills
+  if (best) {
+    s.trGo = true; s.trRun = bd > 35;
+    // a coin inside the turning circle would be orbited for ever: ease off so the hull turns tighter
+    const R = Math.max(2.5, Math.abs(s.v) / (s.st.turn * 1.2)), rv = s.right(), side = (best.x - s.x) * rv.x + (best.z - s.z) * rv.z >= 0 ? 1 : -1;
+    s.trSlow = Math.hypot(best.x - (s.x + rv.x * side * R), best.z - (s.z + rv.z * side * R)) < R * 1.05;
+    return { x: best.x, z: best.z };
+  }
+  return null;
+}
+// HUD: what to do now, and an arrow on the water toward it
+function trHud() {
+  const el = $('trhud');
+  if (!trOn() || !me || phase !== 'play') { setHidden(el, true); if (trOn()) raceArrow.visible = false; return; }
+  const R = matchTr.r, t = trOf(me.id); let txt = '', col = '#fff0b8', tx = null, tz = null;
+  if (R === 'keep' && chest) {
+    const hs = chest.h ? byId(chest.h) : null;
+    if (chest.h === me.id) { txt = '宝箱を持っている！ 逃げ切れ'; col = '#ffd23a'; }
+    else if (hs) { txt = (meta[chest.h] ? meta[chest.h].name : '?') + ' が宝箱を持っている'; col = CREWS[hs.crew].css; tx = hs.x; tz = hs.z; }
+    else { txt = '宝箱を奪え！'; tx = chest.x; tz = chest.z; }
+  } else if (R !== 'keep') {
+    let best = null, bd = 1e9; for (const c of coins) { const d = Math.hypot(c.x - me.x, c.z - me.z); if (d < bd) { bd = d; best = c; } }
+    if (best && bd > 22) { tx = best.x; tz = best.z; }
+    if (R === 'coins') txt = '金貨 ' + t.c + '枚';
+    else if (t.c > 0) { txt = '積荷 ' + t.c + '枚 → 港へ'; col = '#ffd23a'; const p = trPort(me.id); tx = p.x; tz = p.z; }
+    else txt = '金貨を集めて港へ';
+  }
+  setHidden(el, false); setText(el, txt); if (el.style.color !== col) el.style.color = col;
+  const dx = tx == null ? 0 : tx - me.x, dz = tx == null ? 0 : tz - me.z, dd = Math.hypot(dx, dz);
+  raceArrow.visible = me.alive && phase === 'play' && tx != null && dd > 12;
+  if (raceArrow.visible) { const r = me.half + 4.5; raceArrow.material.color.set('#ffd23a'); raceArrow.position.set(me.x + dx / dd * r, 0.2, me.z + dz / dd * r); raceArrow.rotation.set(-Math.PI / 2, Math.atan2(-dx, -dz), 0); }
+}
+function tmapThumb(k) {   // a little map for the card: the arena, its islands and rocks
+  const cv = document.createElement('canvas'), W = 96, H = 54; cv.width = W; cv.height = H; const g = cv.getContext('2d'), M = TMAPS[k];
+  g.fillStyle = '#1d4f78'; g.fillRect(0, 0, W, H);
+  if (!M || !M.isles) { g.fillStyle = '#e8d9a8'; g.font = 'bold 34px sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('?', W / 2, H / 2 + 2); return cv; }
+  const aw = 46, az = 30, sc = Math.min((W - 6) / (2 * aw), (H - 6) / (2 * az)), X = (x) => W / 2 + x * aw * sc, Z = (z) => H / 2 + z * az * sc;
+  for (const [x, z, r, rock] of M.isles) { g.fillStyle = rock ? '#9a9aa6' : '#e2c886'; g.beginPath(); g.arc(X(x), Z(z), Math.max(1.5, r * sc), 0, 6.29); g.fill(); if (!rock) { g.fillStyle = '#4f9a3c'; g.beginPath(); g.arc(X(x), Z(z), r * sc * 0.6, 0, 6.29); g.fill(); } }
+  g.fillStyle = '#ffd23a'; for (const [x, z] of M.chest || []) g.fillRect(X(x) - 2, Z(z) - 2, 4, 4);
+  return cv;
 }
 
 // ------------------------------------------------------------------ the sea's threats: kraken, whirlpool, storm (scheduled by the host)
@@ -1981,7 +2275,7 @@ function aiInput(s, dt) {
   if (bCacheT !== matchT) { bCacheT = matchT; bCache = bountyNow(); }   // once per frame, shared by every CPU
   for (const x of ships) if (foeOk(s, x)) {
     const d = Math.hypot(x.x - s.x, x.z - s.z), hurt = 1 - x.hp();
-    const score = d * (LV.hunt ? 1 - Math.min(0.6, hurt * 0.8) : 1) * (bCache.includes(x.id) && !s.npc && !bCache.includes(s.id) ? 0.55 : 1);   // strong CPUs go for the ship that is already sinking; every CPU prefers the bounty
+    const score = d * (LV.hunt ? 1 - Math.min(0.6, hurt * 0.8) : 1) * (bCache.includes(x.id) && !s.npc && !bCache.includes(s.id) ? 0.55 : 1) * trBias(s, x);   // strong CPUs go for the ship that is already sinking; every CPU prefers the bounty
     if (score < best) { best = score; fd = d; foe = x; }
   }
   const head = (x, z) => Math.atan2(-(z - s.z), x - s.x);
@@ -1995,7 +2289,7 @@ function aiInput(s, dt) {
   let boarding = false;
   if (foe && LV.smart && BOARD_AI && !s.npc) {
     s.planT = (s.planT || 0) - dt;
-    if (s.planT <= 0) { s.planT = rnd(6, 12); s.plan = Math.random() < (s.st.board ? 0.7 : 0.25) * (LV.hunt ? 1.2 : 1); }
+    if (s.planT <= 0) { s.planT = rnd(6, 12); s.plan = Math.random() < (s.st.board ? 0.7 : 0.25) * (LV.hunt ? 1.2 : 1) * (trOn() ? 0.35 : 1); }   // the treasure comes first
     if (s.plan && fd < 24 && !(s.boardCd[foe.id] > matchT) && !foe.board) {
       const fr = foe.right(), side = (s.x - foe.x) * fr.x + (s.z - foe.z) * fr.z >= 0 ? 1 : -1;
       const tx = foe.x + fr.x * side * (s.rad + foe.rad + 2.4), tz = foe.z + fr.z * side * (s.rad + foe.rad + 2.4), dT = Math.hypot(tx - s.x, tz - s.z);
@@ -2007,6 +2301,7 @@ function aiInput(s, dt) {
   for (const it of items) { const d = Math.hypot(it.x - s.x, it.z - s.z); if (d < 24 && d < gd) { gd = d; goal = it; } }
   if (!goal && s.lost.length > 60 * s.size && fd > 12) for (const p of P.planks.items) { if (p.src === s && p.t < 8) continue; const d = Math.hypot(p.p.x - s.x, p.p.z - s.z); if (d < 20 && d < gd) { gd = d; goal = { x: p.p.x, z: p.p.z }; } }
   if (goal && !boarding && (fd > rangeOf(s) * 0.7 || !foe || s.hp() < 0.5)) want = head(goal.x, goal.z);
+  if (trOn() && !boarding) { const tg = trGoal(s, foe, fd); if (tg) want = head(tg.x, tg.z); } else s.trGo = s.trRun = false;
   // flee threats
   for (const t of tentacles.values()) if (matchT < t.at && Math.hypot(t.x - s.x, t.z - s.z) < 6) want = head(s.x * 2 - t.x, s.z * 2 - t.z);
   if (evActive('whirl') && Math.hypot(ev.x - s.x, ev.z - s.z) < 13) want = head(s.x * 2 - ev.x, s.z * 2 - ev.z) + 0.5;
@@ -2027,7 +2322,7 @@ function aiInput(s, dt) {
   // still pinned (barely moved for 1.5 s while trying to sail): back off, then sail away from the nearest rock
   s.stkT = (s.stkT || 0) - dt; if (holdT > 0 || matchT < 1.5) { s.stkT = 1.5; s.stkP = null; }   /* waiting on the start line is not being stuck (it used to back every CPU off the line at the horn) */
   if (s.stkT <= 0) { s.stkT = 1.5; const moved = s.stkP ? Math.hypot(s.x - s.stkP[0], s.z - s.stkP[1]) : 9; s.stkP = [s.x, s.z]; if (moved < 1.2 && !boarding && !s.board && !(s.unstickT > 0) && world.isles.some((c) => Math.hypot(c.x - s.x, c.z - s.z) - c.r < s.half + 3)) s.unstickT = 2.2; }   // only against rock: a crippled ship is just slow
-  o.target = want; o.thr = boarding ? s.boardThr : fd < 9 ? 0.45 : 0.85;
+  o.target = want; o.thr = boarding ? s.boardThr : s.trGo ? (s.trSlow ? 0.2 : 1) : fd < 9 ? 0.45 : 0.85;
   if (s.unstickT > 0) {
     s.unstickT -= dt; let nc = null, nd = 1e9; for (const c of world.isles) { const d = Math.hypot(c.x - s.x, c.z - s.z) - c.r; if (d < nd) { nd = d; nc = c; } }
     const away = nc ? head(s.x * 2 - nc.x, s.z * 2 - nc.z) : head(0, 0);
@@ -2043,7 +2338,8 @@ function aiInput(s, dt) {
       const lead = fd / 15, tx = foe.x + foe.fwd().x * foe.v * lead, tz = foe.z + foe.fwd().z * foe.v * lead;
       o.target = head(tx, tz); o.thr = 1;
       if (Math.abs(wrap(o.target - s.h)) < 0.22) o.boost = true;
-    } else if (steerOk && clear && foe && fd > rangeOf(s) * 1.5 && s.bst > 0.85 && Math.random() < dt * (LV.smart ? 1.2 : 0.3)) o.boost = true;
+    } else if (steerOk && clear && s.trRun && s.bst > 0.5 && Math.random() < dt * (LV.smart ? 2 : 0.5)) o.boost = true;
+    else if (steerOk && clear && foe && fd > rangeOf(s) * 1.5 && s.bst > 0.85 && Math.random() < dt * (LV.smart ? 1.2 : 0.3)) o.boost = true;
     else if (steerOk && clear && foe && s.hp() < 0.3 && fd < 14 && Math.abs(wrap(head(foe.x, foe.z) - s.h)) > 2.2) o.boost = true;
   }
   s.aiT -= dt;
@@ -2237,7 +2533,7 @@ function drive(s, o, dt) {
   if (o.target != null) { const d = wrap(o.target - s.h); turn = clamp(d * 2.0, -1, 1); if (Math.abs(d) > 1.6) thr = Math.min(thr, 0.5); }
   if (raceOn()) return driveRace(s, o, turn, thr, dt);
   if (o.boost) startBoost(s);
-  let top = (s.debuff.slow > 0 ? 0.6 : 1) * s.st.speed * (0.35 + 0.65 * s.sailFrac()) * (1 - clamp(s.sink / s.sinkAt, 0, 1) * 0.4) * (s.buffs.wind > 0 ? 1.35 : 1) * (s.boosting ? BOOST.mult : 1);
+  let top = (s.debuff.slow > 0 ? 0.6 : 1) * s.st.speed * (0.35 + 0.65 * s.sailFrac()) * (1 - clamp(s.sink / s.sinkAt, 0, 1) * 0.4) * (s.buffs.wind > 0 ? 1.35 : 1) * (s.boosting ? BOOST.mult : 1) * trSpeed(s);
   if (evActive('storm')) top *= 1 + 0.3 * evRamp() * Math.cos(s.h - ev.w);
   if (s.boosting) { thr = 1; s.v += (top - s.v) * Math.min(1, BOOST.acc * dt); }
   else if (thr > 0) s.v += (thr * top - s.v) * 0.7 * dt; else if (thr < 0) s.v += (-2.5 - s.v) * 1.0 * dt; else s.v -= s.v * Math.min(1, 1.4 * dt);
@@ -2392,7 +2688,7 @@ function makePreviews() {
   renderer.setRenderTarget(null); renderer.setClearColor(prevCol, prevA); rt.dispose();
 }
 function respawnOwn(s) {
-  const sp = raceOn() ? raceSpawn(s.id) : spawnPoint(s.id);
+  const sp = raceOn() ? raceSpawn(s.id) : trOn() && matchTr.r === 'haul' ? trPort(s.id) : spawnPoint(s.id);
   const n = new Ship({ id: s.id, type: s.type, crew: s.crew, name: s.name, own: true, cpu: s.cpu, ep: s.ep + 1, x: sp.x, z: sp.z, h: sp.h });
   n.opSeq = 0; s.dispose(); ships[ships.indexOf(s)] = n; if (s === me) me = n;
   ring(new THREE.Vector3(n.x, 0, n.z), 20, 4, 1, 0.3);
@@ -2459,7 +2755,7 @@ function update(dt) {
         if (s.repairQ >= (s.st.regen ? 1 : 3)) { const h0 = s === me ? s.hp() : 0; const did = repair(s, Math.min(4, Math.floor(s.repairQ))); if (s === me && did) { healAcc += Math.max(0, s.hp() - h0); healT = 0.7; }   /* patches land in small batches: fewer mesh rebuilds on phones */ s.repairQ -= did || s.repairQ; s.pendRep += did; }
         if (!s.lost.length) s.repairQ = 0;
         s.repFlushT -= dt; if (s.repFlushT <= 0) { s.repFlushT = 1.0; flushRep(s); }
-        if (s.hp() <= 0 && phase !== 'menu') { const killer = die(s); if (killer) { const bl = bountyNow(), bonus = killer !== s.id && bl.includes(s.id) && !bl.includes(killer) ? 2 : 1; meta[s.id].kc[killer] = (meta[s.id].kc[killer] || 0) + bonus; } }
+        if (s.hp() <= 0 && phase !== 'menu') { trDrop(s, true); const killer = die(s); if (killer) { const bl = bountyNow(), bonus = killer !== s.id && bl.includes(s.id) && !bl.includes(killer) ? 2 : 1; meta[s.id].kc[killer] = (meta[s.id].kc[killer] || 0) + bonus; } }
       } else {
         s.deadT += dt; s.sink += dt * 1.4; s.roll += dt * 0.25 * (s.list >= 0 ? 1 : -1);
         if (s.deadT > (raceOn() ? RACE_RESPAWN : RESPAWN_T) && phase === 'play') { if (s.npc) { removeShip(s, false); continue; } respawnOwn(s); continue; }
@@ -2506,7 +2802,7 @@ function update(dt) {
   sea.position.set(Math.round(camT.x / 10) * 10, 0, Math.round(camT.z / 10) * 10);
   updateFog();   // the sea goes along with the camera: a big course has water to its far edges (the waves are drawn in world space)
   updateBattles(dt); if (lastBoard) { lastBoard.t -= dt; if (lastBoard.t <= 0) lastBoard = null; }
-  updateSeaShips(); updateBalls(dt); updateFallers(dt); updatePlanks(dt); updateItems(dt); updateParticles(dt);
+  updateSeaShips(); updateBalls(dt); updateFallers(dt); updatePlanks(dt); updateItems(dt); updateTreasure(dt); updateParticles(dt);
 }
 // a ship whose owner has sent nothing new for a while has lost its link: it blinks, shows 「通信中断」, and is out of
 // the fight (balls pass through, nobody aims at or boards it) until its owner is back or the host hands it to a CPU
@@ -2769,7 +3065,7 @@ function feed(t) { const e = document.createElement('div'); e.textContent = t; $
 // out from the same synced kill table, so no extra network data is needed.
 let bountyIds = [], bountyKey = '', bCache = [], bCacheT = -1;
 function bountyNow() {
-  if (phase !== 'play' || teamOn || raceOn()) return [];   // no bounties in a team battle or a race
+  if (phase !== 'play' || teamOn || raceOn() || trOn()) return [];   // no bounties in a team battle, a race or a treasure hunt (sinkings score nothing there)
   const sc = scores();
   if (sc.length >= 2 && sc[0].k >= 3 && sc[0].k >= sc[1].k + 3) return [sc[0].id];
   if (sc.length >= 3 && sc[1].k >= 3 && sc[1].k >= sc[2].k + 3) return [sc[0].id, sc[1].id];
@@ -2790,7 +3086,8 @@ function scores() {
   for (const id in meta) for (const k in meta[id].kc) if (k in sc) sc[k] += meta[id].kc[k];
   // ties: fewer times sunk ranks higher; still tied = shared rank
   const deaths = (id) => { const sh = ships.find((x) => x.id === id); return sh ? sh.ep + (sh.alive ? 0 : 1) : 0; };
-  return Object.keys(meta).filter((id) => !meta[id].npc).map((id) => ({ id, name: meta[id].name, crew: meta[id].crew, tm: meta[id].team, k: sc[id], d: deaths(id) })).sort((a, b) => b.k - a.k || a.d - b.d);
+  const tro = trOn();
+  return Object.keys(meta).filter((id) => !meta[id].npc).map((id) => ({ id, name: meta[id].name, crew: meta[id].crew, tm: meta[id].team, k: tro ? Math.floor(trOf(id).s) : sc[id], d: deaths(id) })).sort((a, b) => b.k - a.k || a.d - b.d);
 }
 // team totals, the player's team first: [{ tm, k, d }]
 function teamScores() {
@@ -2837,7 +3134,7 @@ function hud(dt) {
     if (on) { const g = Math.round(s.bst * 100) / 100; if (bb._g !== g) { bb._g = g; bb.style.setProperty('--g', g * 360 + 'deg'); } bb.classList.toggle('ready', !s.boosting && s.bst >= BOOST.min); bb.classList.toggle('on', s.boosting); }
     const sf = $('speedfx'), sOn = s.boosting && phase === 'play'; if (sf.classList.contains('on') !== sOn) sf.classList.toggle('on', sOn); }
   if (raceOn()) { raceHud(dt); return; }
-  setHidden($('racepos'), true);
+  setHidden($('racepos'), true); trHud();
   const left = Math.max(0, MATCH_TIME - matchT);
   $('timer').textContent = Math.floor(left / 60) + ':' + String(Math.floor(left % 60)).padStart(2, '0');
   const sc = scores(), sk = sc.map((r) => r.id + r.name + r.crew + ':' + r.k + '/' + r.d).join() + (me ? me.id : '');
@@ -2920,11 +3217,12 @@ function publish() {
   if (!net || !net.nr) return;
   const sh = ships.filter((s) => s.own).map((s) => ({
     i: s.id, e: s.ep, s: [r2(s.x), r2(s.z), r2(s.h), r2(s.v), r2(s.sink), r2(s.roll), r2(s.list), s.alive ? 1 : 0, r2(s.turn), Math.round(s.hullFrac() * 1000), flagsOf(s)],
-    o: s.ops.slice(-8), vo: s.vols.slice(-2), kc: meta[s.id] ? meta[s.id].kc : {}, rc: meta[s.id] && meta[s.id].rc ? [meta[s.id].rc.c, meta[s.id].rc.f] : null, bt: s.board ? [s.board.with, s.board.taps] : s.lastTaps && matchT - s.lastTaps.t < 2 ? [s.lastTaps.with, s.lastTaps.taps, s.lastTaps.win ? 1 : 0] : null
+    o: s.ops.slice(-8), vo: s.vols.slice(-2), kc: meta[s.id] ? meta[s.id].kc : {}, rc: meta[s.id] && meta[s.id].rc ? [meta[s.id].rc.c, meta[s.id].rc.f] : null, tg: meta[s.id] && meta[s.id].tg ? [Math.round(meta[s.id].tg.s * 10) / 10, meta[s.id].tg.c] : null, bt: s.board ? [s.board.with, s.board.taps] : s.lastTaps && matchT - s.lastTaps.t < 2 ? [s.lastTaps.with, s.lastTaps.taps, s.lastTaps.win ? 1 : 0] : null
   }));
-  const pr = { v: 3, q: ++pubSeq, nm: myName || '船長', tp: myType, host: isHost && mode === 'online' ? 1 : 0, rd: myReady ? 1 : 0, pg: pingOut ? pingOut.s : 0, rt: isHost ? 0 : Math.round(myRtt()), sh: phase === 'play' || phase === 'end' ? sh : [], tk: takenIds.slice(-6) };
+  const pr = { v: 3, q: ++pubSeq, nm: myName || '船長', tp: myType, host: isHost && mode === 'online' ? 1 : 0, rd: myReady ? 1 : 0, pg: pingOut ? pingOut.s : 0, rt: isHost ? 0 : Math.round(myRtt()), sh: phase === 'play' || phase === 'end' ? sh : [], tk: takenIds.slice(-10) };
   if (isHost && !net.p2p) { const po = {}; for (const p of net.others()) if (p.presence && p.presence.pg) po[p.peer] = p.presence.pg; pr.po = po; }
-  if (isHost) pr.g = { m: matchId, st: phase === 'lobby' ? 'lobby' : phase, seed: world.seed, n: roster.length, mt: r2(matchT), ro: roster, it: hostItems, ev, rk: phase === 'end' ? finalRk || scores().map((r) => [r.id, r.k, r.d]) : null, tw: teamWin, tk: finalTeam, ts: effTeam(), md: phase === 'lobby' ? gameMode : matchMode, ck: phase === 'lobby' ? courseKey : matchCourse };
+  if (isHost) pr.g = { m: matchId, st: phase === 'lobby' ? 'lobby' : phase, seed: world.seed, n: roster.length, mt: r2(matchT), ro: roster, it: hostItems, ev, rk: phase === 'end' ? finalRk || scores().map((r) => [r.id, r.k, r.d]) : null, tw: teamWin, tk: finalTeam, ts: effTeam(), md: phase === 'lobby' ? gameMode : matchMode, ck: phase === 'lobby' ? courseKey : matchCourse, tr: phase === 'lobby' ? [trRule, trMap] : [matchTr.r, matchTr.m] };
+  if (isHost && trOn()) { pr.g.ch = chest ? [chest.h, r2(chest.x), r2(chest.z), chest.e] : null; const co = []; for (const c of hostCoins) co.push(c.i - 100000, Math.round(c.x * 2) / 2, Math.round(c.z * 2) / 2); pr.g.co = co; }   // flat and short: it goes out 15 times a second
   net.send(pr);
 }
 function consume() {
@@ -2986,7 +3284,10 @@ function consume() {
       else if (o[1] === 'k') { const v = byId(o[2]); if (v && v.own) spinOut(v, 0.9); }
       else if (o[1] === 'kr') callKraken(s, o[2]);
       else if (o[1] === 'hm') launchHoming(s, o[2]);
-      else if (o[1] === 'th') strikeThunder(s, String(o[2] || '').split(',').filter(Boolean)); }
+      else if (o[1] === 'th') strikeThunder(s, String(o[2] || '').split(',').filter(Boolean));
+      else if (o[1] === 'tc') { if (isHost) hostClaim(s, o[2]); }
+      else if (o[1] === 'tx') { if (isHost && chest && chest.h === s.id) hostDropChest(s.id, +o[2], +o[3]); }
+      else if (o[1] === 'cd') { if (isHost && trOn()) addCoins(+o[3], +o[4], o[2] | 0, 4, (s.half || 4) + 1.5); } }
     for (const v of sh.vo || []) if (v[0] > s.seenVol) {
       s.seenVol = v[0]; const nb = spawnVolley(s, v);
       // the volley left the gun ~lat seconds ago on the shooter's screen: fly it forward so it lands where (and when) the shooter saw it
@@ -2994,6 +3295,7 @@ function consume() {
       if (LAT_COMP && BALL_FF && lat >= 0.04) for (let k = Math.round(Math.min(lat, 0.25) * 60); k > 0; k--) for (const b of nb) stepBall(b, 1 / 60, true);
     }
     if (meta[s.id] && sh.kc) meta[s.id].kc = Object.assign({}, sh.kc);
+    if (meta[s.id] && Array.isArray(sh.tg)) meta[s.id].tg = { s: +sh.tg[0] || 0, c: sh.tg[1] | 0 };
     if (meta[s.id] && Array.isArray(sh.rc)) { const rc = rcOf(s.id); rc.c = sh.rc[0] | 0; rc.f = sh.rc[1] == null ? null : +sh.rc[1]; }
     s.netBoard = sh.bt;
   }
@@ -3007,7 +3309,7 @@ function takeOver(s, r) {
 function guestGame(g) {
   if (g.st === 'play' && g.m !== matchId) {
     if (!g.ro.some((r) => r.o === net.me)) { setLobbyNote('試合中'); return; }
-    matchId = g.m; roster = g.ro; matchMode = MODES[g.md] ? g.md : 'battle'; matchCourse = COURSES[g.ck] ? g.ck : COURSE_KEYS[0]; startMatch(g.seed);
+    matchId = g.m; roster = g.ro; matchMode = MODES[g.md] ? g.md : 'battle'; matchCourse = COURSES[g.ck] ? g.ck : COURSE_KEYS[0]; if (Array.isArray(g.tr)) matchTr = { r: TR_RULES[g.tr[0]] ? g.tr[0] : 'keep', m: TMAPS[g.tr[1]] ? g.tr[1] : 'isle' }; startMatch(g.seed);
   }
   if (phase === 'play') {
     gRecv = g; matchT = g.mt + 0.05;
@@ -3017,6 +3319,7 @@ function guestGame(g) {
     }
     if (Array.isArray(g.ro)) { roster = g.ro; for (const r of roster) if (!meta[r.i]) meta[r.i] = { name: r.nm, crew: r.c, type: r.tp, kc: {}, npc: !!r.npc, team: r.tm != null ? r.tm : null }; }
     syncItems((g.it || []).filter((it) => !takenIds.includes(it.i)));
+    if (trOn()) { if (Array.isArray(g.ch) && (!chest || chest.e !== g.ch[3])) setChest({ h: g.ch[0] || '', x: +g.ch[1], z: +g.ch[2], e: g.ch[3] | 0 }); if (Array.isArray(g.co)) { const L = []; for (let k = 0; k + 2 < g.co.length; k += 3) L.push({ i: 100000 + (g.co[k] | 0), x: +g.co[k + 1], z: +g.co[k + 2] }); syncCoins(L); } }
     if (g.ev && (!ev || ev.i !== g.ev.i || ev.k.length !== g.ev.k.length)) ev = g.ev;
     if (g.st === 'end') { if (typeof g.tw === 'number') teamWin = g.tw; if (Array.isArray(g.tk)) finalTeam = g.tk; endSequence(g.rk); }
   }
@@ -3032,7 +3335,7 @@ function clearMatch() {
   for (const k in P) P[k].items = [];
   for (const k in meta) delete meta[k];
   for (const k in streak) delete streak[k];
-  raceHide(); clearRace(); if (camK !== 1) { camK = 1; camProj(); }
+  raceHide(); clearRace(); trClear(); if (camK !== 1) { camK = 1; camProj(); }
   $('feed').textContent = '';
 }
 // the start grid: one row abreast across the start line when there is room, else two close rows with the second row
@@ -3054,17 +3357,18 @@ function raceGrid(n) {
   return slots;
 }
 function startMatch(seed) {
-  if (mode !== 'online' || isHost) { matchMode = gameMode; matchCourse = courseKey === 'random' ? COURSE_KEYS[(Math.random() * COURSE_KEYS.length) | 0] : courseKey; }   // the host draws a random course; guests get the drawn one
+  if (mode !== 'online' || isHost) { matchMode = gameMode; matchCourse = courseKey === 'random' ? COURSE_KEYS[(Math.random() * COURSE_KEYS.length) | 0] : courseKey; matchTr = { r: trRule, m: trMap === 'random' ? TMAP_KEYS[(Math.random() * TMAP_KEYS.length) | 0] : trMap }; }   // the host draws a random course; guests get the drawn one
   setTrack(matchMode === 'race' ? 'race' : 'battle');
   clearMatch(); finalRk = null; finalTeam = null; teamWin = -1;
   teamOn = roster.some((r) => r.tm != null);
   if (matchMode === 'race') buildCourse(COURSES[matchCourse] ? matchCourse : COURSE_KEYS[0], wideFor(roster.length));   // (the roster is the same on every device)
   if (matchMode === 'race') setTimeout(() => { if (raceOn()) toast('コース：' + course.name, '#ffffff'); }, 300);   // (a random draw shows which one it is)
+  else if (matchMode === 'treasure') { buildWorld(seed, roster.length, TMAPS[matchTr.m] && TMAPS[matchTr.m].isles ? TMAPS[matchTr.m] : null); setTimeout(() => { if (trOn()) toast(TR_RULES[matchTr.r].name + '　マップ：' + TMAPS[matchTr.m].name, '#ffffff'); }, 300); }
   else buildWorld(seed, roster.length);
   const ck = matchMode === 'race' ? course.cam : 1; camKs = ck; if (camK !== ck) { camK = ck; camProj(); }
   const grid = matchMode === 'race' ? raceGrid(roster.length) : null;
   roster.forEach((r, i) => {
-    meta[r.i] = { name: r.nm, crew: r.c, type: r.tp, kc: {}, npc: !!r.npc, team: r.tm != null ? r.tm : null };
+    meta[r.i] = { name: r.nm, crew: r.c, type: r.tp, kc: {}, tg: { s: 0, c: 0 }, npc: !!r.npc, team: r.tm != null ? r.tm : null };
     const own = mode === 'solo' || (r.o ? r.o === net.me : isHost);
     const sp = grid ? grid[i] : world.spawns[i % world.spawns.length];
     const s = new Ship({ id: r.i, type: r.tp, crew: r.c, name: r.nm, own, cpu: !r.o, ep: 0, x: sp.x, z: sp.z, h: sp.h });
@@ -3073,7 +3377,7 @@ function startMatch(seed) {
   });
   if (me) camT.set(me.x, 0, me.z);
   matchT = 0; nextEvT = 20; nextItemT = 6;
-  evBag = ['kraken', 'whirl', 'storm', 'navy'].sort(() => Math.random() - 0.5); phase = 'play'; show(null);
+  evBag = ['kraken', 'whirl', 'storm', 'navy'].sort(() => Math.random() - 0.5); phase = 'play'; show(null); trSetup();
   touch.hd = null; holdT = START_HOLD; banner(String(START_HOLD), 1); sfx.pop();
   const hz = $('zones'); hz.classList.remove('on'); void hz.offsetWidth; hz.classList.add('on');
 }
@@ -3124,7 +3428,7 @@ function showResults(rk) {
     const row = document.createElement('div'); row.className = 'rin' + (me && id === me.id ? ' you' : ''); row.style.animationDelay = (i * 0.12) + 's';
     const rk2 = document.createElement('b'); rk2.className = 'num rk'; rk2.textContent = teamOn ? teamLabel(m.team)[0] : place + 1; if (teamOn) rk2.style.color = TEAM_COL(m.team); if (place === 0) rk2.innerHTML = pixArt(CROWN, CROWN_PAL);
     const a = document.createElement('span'); a.textContent = m.name + '　' + TYPES[m.type].name; a.style.color = CREWS[m.crew].css;
-    const b = document.createElement('b'); b.className = 'num'; b.textContent = k; if (d != null) { const dd = document.createElement('small'); dd.className = 'dth'; dd.textContent = '沈' + d; b.append(dd); } row.append(rk2, a, b); list.appendChild(row);
+    const b = document.createElement('b'); b.className = 'num'; b.textContent = k; if (trOn()) { const u = document.createElement('small'); u.textContent = TR_RULES[matchTr.r].unit; b.append(u); } if (d != null) { const dd = document.createElement('small'); dd.className = 'dth'; dd.textContent = '沈' + d; b.append(dd); } row.append(rk2, a, b); list.appendChild(row);
   });
   const mine = me && (rk || []).find((r) => r[0] === me.id), top = rk && rk[0];
   const tw = teamWin < 0 ? -1 : teamWin === myTeam() ? 0 : 1;   // 0 = my team won
@@ -3235,7 +3539,7 @@ function renderLobby(others) {
   if (isHost) setLobbyNote(waiting ? '全員の準備完了を待っています（あと' + waiting + '人）' : '');
   setHidden($('lobby-host'), !isHost); setHidden($('lobby-guest'), isHost); setHidden($('b-sail'), !isHost); setHidden($('b-ready'), isHost);
   setText($('lobby-size'), ts ? ts + '対' + ts : (humans + cpus) + ' SHIPS');
-  if (!isHost) { setText($('b-ready'), myReady ? '準備完了を取り消す' : '準備完了'); if ($('b-ready').classList.contains('ghost') !== myReady) $('b-ready').classList.toggle('ghost', myReady); const h = others.find((p) => p.presence && p.presence.host === 1), g = h && h.presence.g, gt = g && g.ts; setLobbyNote(!h ? 'ホスト待ち' : g && g.st !== 'lobby' ? '試合中。次の試合から参加できます' : myReady ? '準備完了！ ホストの出航を待っています' : '船を選んだら「準備完了」を押してね');  setText($('lobby-rule'), 'モード：' + (MODES[g && g.md] || MODES.battle).name + '　' + (g && g.md === 'race' ? 'ルール：' + (g.ck === 'random' ? RACE_LAPS + '〜3' : ((COURSES[g.ck] || COURSES[COURSE_KEYS[0]]).laps || RACE_LAPS)) + '周レース（' + (g.ck === 'random' ? 'コースはランダム' : (COURSES[g.ck] || COURSES[COURSE_KEYS[0]]).name) + '）' : gt ? 'ルール：チーム戦 ' + gt + '対' + gt + '（チームは出航時に決まる）' : 'ルール：個人戦')); }
+  if (!isHost) { setText($('b-ready'), myReady ? '準備完了を取り消す' : '準備完了'); if ($('b-ready').classList.contains('ghost') !== myReady) $('b-ready').classList.toggle('ghost', myReady); const h = others.find((p) => p.presence && p.presence.host === 1), g = h && h.presence.g, gt = g && g.ts; setLobbyNote(!h ? 'ホスト待ち' : g && g.st !== 'lobby' ? '試合中。次の試合から参加できます' : myReady ? '準備完了！ ホストの出航を待っています' : '船を選んだら「準備完了」を押してね');  setText($('lobby-rule'), 'モード：' + (MODES[g && g.md] || MODES.battle).name + '　' + (g && g.md === 'treasure' && Array.isArray(g.tr) ? 'ルール：' + (TR_RULES[g.tr[0]] || TR_RULES.keep).name + '（' + (g.tr[1] === 'random' ? 'マップはランダム' : (TMAPS[g.tr[1]] || TMAPS.isle).name) + '）' + (gt ? '・チーム戦 ' + gt + '対' + gt : '') : g && g.md === 'race' ? 'ルール：' + (g.ck === 'random' ? RACE_LAPS + '〜3' : ((COURSES[g.ck] || COURSES[COURSE_KEYS[0]]).laps || RACE_LAPS)) + '周レース（' + (g.ck === 'random' ? 'コースはランダム' : (COURSES[g.ck] || COURSES[COURSE_KEYS[0]]).name) + '）' : gt ? 'ルール：チーム戦 ' + gt + '対' + gt + '（チームは出航時に決まる）' : 'ルール：個人戦')); }
 }
 // CPUs in an online match: free-for-all up to 3; a team battle fills every empty seat so both sides are even
 const effTeam = () => (gameMode === 'race' ? 0 : teamSize);   // a race is always every ship for itself
@@ -3282,7 +3586,7 @@ async function enterRoom(code, host) {
 function genCode() { const A = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; let s = ''; for (let i = 0; i < 4; i++) s += A[(Math.random() * A.length) | 0]; return s; }
 function renderModes() {
   setTrack(gameMode === 'race' ? 'race' : 'battle');
-  document.body.classList.toggle('race-mode', gameMode === 'race');
+  document.body.classList.toggle('race-mode', gameMode === 'race'); document.body.classList.toggle('treasure-mode', gameMode === 'treasure');
   for (const b of document.querySelectorAll('#modesel button')) { const m = MODES[b.dataset.md]; b.classList.toggle('on', b.dataset.md === gameMode); b.disabled = !m.ready; }
 }
 for (const b of document.querySelectorAll('#modesel button')) b.onclick = () => { if (!MODES[b.dataset.md].ready) return; sfx.click(); gameMode = b.dataset.md; try { localStorage.setItem('kp-mode', gameMode); } catch (e) { /* ok */ } renderModes(); renderTm(); warmCourse(); renderShipCards($('cards')); renderShipCards($('lobby-cards')); if (phase === 'lobby' && net) renderLobby(net.others()); };
@@ -3307,18 +3611,32 @@ function courseThumb(k) {
   g.strokeStyle = '#fff'; g.lineWidth = 2; g.beginPath(); g.moveTo(X(p0[0]) - Math.sin(a) * 5, Z(p0[1]) + Math.cos(a) * 5); g.lineTo(X(p0[0]) + Math.sin(a) * 5, Z(p0[1]) - Math.cos(a) * 5); g.stroke();
   return cv;
 }
-for (const b of document.querySelectorAll('.csel button')) {
+for (const b of document.querySelectorAll('.csel button[data-ck]')) {
   const k = b.dataset.ck, cc = CCARD[k]; if (!cc) continue;
   const nm = COURSES[k] ? COURSES[k].name : 'ランダム', laps = COURSES[k] ? COURSES[k].laps || RACE_LAPS : 0;
   b.textContent = ''; b.classList.add('ccard'); b.append(courseThumb(k));
   const t = document.createElement('b'); t.textContent = nm; const d = document.createElement('small'); d.textContent = cc[0] + (laps ? '・' + laps + '周' : '');
   b.append(t, d);
 }
-function renderCourse() { for (const b of document.querySelectorAll('.csel button')) b.classList.toggle('on', b.dataset.ck === courseKey); }
-for (const b of document.querySelectorAll('.csel button')) b.onclick = () => { sfx.click(); courseKey = b.dataset.ck; try { localStorage.setItem('kp-course', courseKey); } catch (e) { /* ok */ } renderCourse(); warmCourse(); };
+function renderCourse() { for (const b of document.querySelectorAll('.csel button[data-ck]')) b.classList.toggle('on', b.dataset.ck === courseKey); }
+for (const b of document.querySelectorAll('.csel button[data-ck]')) b.onclick = () => { sfx.click(); courseKey = b.dataset.ck; try { localStorage.setItem('kp-course', courseKey); } catch (e) { /* ok */ } renderCourse(); warmCourse(); };
 function warmCourse() { setTimeout(() => { if (gameMode === 'race' && phase !== 'play' && COURSES[courseKey]) { courseOf(courseKey); setTimeout(() => { if (phase !== 'play') courseOf(courseKey, wideFor(cpuCount + 1)); }, 400); } }, 60); }   // the course is generated once, before the race starts
 renderCourse(); warmCourse();
-$('b-solo').onclick = () => { sfx.click(); unlockAudio(); startMusic(); shipNext = 'solo'; $('ship-solo').hidden = false; $('ship-title').textContent = gameMode === 'race' ? 'ひとりで（レース）' : 'ひとりで（CPU戦）'; renderShipCards($('cards')); show('p-ship'); };
+// the treasure picker: the rule, and a card per map
+function renderTr() {
+  for (const b of document.querySelectorAll('.rsel button')) b.classList.toggle('on', b.dataset.tr === trRule);
+  for (const b of document.querySelectorAll('.tsel button')) b.classList.toggle('on', b.dataset.tk === trMap);
+  for (const e of document.querySelectorAll('.trnote')) setText(e, TR_RULES[trRule].note);
+}
+for (const b of document.querySelectorAll('.rsel button')) b.onclick = () => { sfx.click(); trRule = b.dataset.tr; try { localStorage.setItem('kp-tr', trRule); } catch (e) { /* ok */ } renderTr(); };
+for (const b of document.querySelectorAll('.tsel button')) {
+  const k = b.dataset.tk, M = TMAPS[k];
+  b.textContent = ''; b.classList.add('ccard'); b.append(tmapThumb(k));
+  const t = document.createElement('b'); t.textContent = M ? M.name : 'ランダム'; const d = document.createElement('small'); d.textContent = M ? M.note : '5つのマップのどれか'; b.append(t, d);
+  b.onclick = () => { sfx.click(); trMap = k; try { localStorage.setItem('kp-tmap', trMap); } catch (e) { /* ok */ } renderTr(); };
+}
+renderTr();
+$('b-solo').onclick = () => { sfx.click(); unlockAudio(); startMusic(); shipNext = 'solo'; $('ship-solo').hidden = false; $('ship-title').textContent = gameMode === 'race' ? 'ひとりで（レース）' : gameMode === 'treasure' ? 'ひとりで（宝の奪い合い）' : 'ひとりで（CPU戦）'; renderShipCards($('cards')); show('p-ship'); };
 $('b-online').onclick = () => { sfx.click(); unlockAudio(); startMusic(); show('p-online'); getRoom().then((r) => { const ok = !!r || typeof WebSocket === 'function' || peerSupported(); $('b-create').disabled = $('b-join').disabled = !ok; $('online-note').textContent = ok ? '' : 'このブラウザでは使えません'; }); };
 $('b-help').onclick = () => { sfx.click(); show('p-help'); };
 $('b-help-back').onclick = $('b-online-back').onclick = $('b-ship-back').onclick = () => { sfx.click(); show('p-title'); };
@@ -3397,4 +3715,4 @@ function frame() {
   renderer.setRenderTarget(null); renderer.render(postScene, postCam);
 }
 let AUTO = false, PAUSED = false, BOARD_AI = true;   // test hook: let the CPU sail the player's ship
-window.game = { itemLog: (on) => (on ? (ITEMLOG = []) : ITEMLOG), prog: (id) => raceProg(id), rank: () => raceRank(), traffic: TRAFFIC, mode: (m) => { gameMode = m; renderModes(); }, get course() { return course; }, get cam() { return camera; }, rc: (id) => rcOf(id), courseKey: (k) => { courseKey = k; }, race: () => (raceOn() ? raceRank().map((id) => [id, Object.assign({}, meta[id].rc)]) : null), noBoost: (v) => { NO_BOOST = v; }, stats: () => SIM, ram: (o) => { if (o.dv != null) RAM_DV = o.dv; if (o.r != null) RAM_R = o.r; if (o.k != null) RAM_K = o.k; if (o.y != null) RAM_Y = o.y; }, latComp: (v) => { LAT_COMP = v; }, ballFF: (v) => { BALL_FF = v; }, get balls() { return [...P.balls.items, ...P.gballs.items]; }, linkDelay, team: (n) => { teamSize = n; }, teamScores, get teamWin() { return teamWin; }, hold: (v) => { START_HOLD = v; }, give: (t, s = me) => { if (AMMO[t] || BUFFS[t]) applyItem(s, t); }, music: musicState, setBoardAI: (v) => { BOARD_AI = v; }, setHitHook: (f) => { HIT_HOOK = f; }, get world() { return world; }, tune: (o) => { if (o.w != null) HULL_W = o.w; if (o.k != null) FLOOD_K = o.k; if (o.d != null) FLOOD_DMG = o.d; if (o.bf != null) BOARD_FLOOD = o.bf; if (o.cd != null) CALM_DELAY = o.cd; if (o.sr != null) SAFE_R = o.sr; }, bounty: () => { const b = bountyNow(); return b.length ? b : null; }, pause: (v) => { PAUSED = v; }, get battles() { return [...battles.values()].map((b) => ({ t: b.t, done: b.done, line: b.line, sol: Object.values(SOL).reduce((a, v) => a + v.body.items.length, 0) })); }, startCustom: (types, tms) => { mode = 'solo'; isHost = true; net = null; roster = types.map((t, i) => ({ i: i ? 'cpu' + i : 'you', nm: i ? 'CPU' + i : 'あなた', tp: t, c: tms ? (tms[i] ? 0 : 1) : i, o: i ? '' : 'local', tm: tms ? tms[i] : undefined })); startMatch((Math.random() * 1e9) | 0); me = byId('you'); for (const s of ships) { s.own = true; s.cpu = s !== me; } }, setAuto: (v) => { AUTO = v; }, pump: (n) => { for (let i = 0; i < n; i++) { if (net) consume(); update(STEP); if (net && i % 4 === 0) publish(); } }, hostStart: () => hostStart(), enterRoom, get net() { return net; }, get ships() { return ships; }, get me() { return me; }, step: (n) => { for (let i = 0; i < n; i++) update(STEP); }, fire, touch, keys, get state() { return { phase, mode, matchT, ev, items: items.length, n: ships.length, aw: world.aw }; }, startSolo, setEvent: (t) => { ev = { i: ++evSeq, t, x: 0, z: 0, s: matchT, d: t === 'navy' ? 45 : 20, w: 0.5, k: [] }; nextEvT = matchT + 999; if (t === 'navy') spawnNavy(); }, scores, renderer };
+window.game = { tr: () => ({ r: matchTr.r, m: matchTr.m, chest, coins: coins.length, cl: coins.map((c) => [c.x, c.z, Math.round(time - c.born)]), hc: hostCoins.length, sc: Object.fromEntries(Object.keys(meta).filter((id) => !meta[id].npc).map((id) => [id, Object.assign({}, trOf(id))])) }), setTr: (r, m) => { trRule = r; trMap = m; renderTr(); }, trTune: TR, itemLog: (on) => (on ? (ITEMLOG = []) : ITEMLOG), prog: (id) => raceProg(id), rank: () => raceRank(), traffic: TRAFFIC, mode: (m) => { gameMode = m; renderModes(); }, get course() { return course; }, get cam() { return camera; }, rc: (id) => rcOf(id), courseKey: (k) => { courseKey = k; }, race: () => (raceOn() ? raceRank().map((id) => [id, Object.assign({}, meta[id].rc)]) : null), noBoost: (v) => { NO_BOOST = v; }, stats: () => SIM, ram: (o) => { if (o.dv != null) RAM_DV = o.dv; if (o.r != null) RAM_R = o.r; if (o.k != null) RAM_K = o.k; if (o.y != null) RAM_Y = o.y; }, latComp: (v) => { LAT_COMP = v; }, ballFF: (v) => { BALL_FF = v; }, get balls() { return [...P.balls.items, ...P.gballs.items]; }, linkDelay, team: (n) => { teamSize = n; }, teamScores, get teamWin() { return teamWin; }, hold: (v) => { START_HOLD = v; }, give: (t, s = me) => { if (AMMO[t] || BUFFS[t]) applyItem(s, t); }, music: musicState, setBoardAI: (v) => { BOARD_AI = v; }, setHitHook: (f) => { HIT_HOOK = f; }, get world() { return world; }, tune: (o) => { if (o.w != null) HULL_W = o.w; if (o.k != null) FLOOD_K = o.k; if (o.d != null) FLOOD_DMG = o.d; if (o.bf != null) BOARD_FLOOD = o.bf; if (o.cd != null) CALM_DELAY = o.cd; if (o.sr != null) SAFE_R = o.sr; }, bounty: () => { const b = bountyNow(); return b.length ? b : null; }, pause: (v) => { PAUSED = v; }, get battles() { return [...battles.values()].map((b) => ({ t: b.t, done: b.done, line: b.line, sol: Object.values(SOL).reduce((a, v) => a + v.body.items.length, 0) })); }, startCustom: (types, tms) => { mode = 'solo'; isHost = true; net = null; roster = types.map((t, i) => ({ i: i ? 'cpu' + i : 'you', nm: i ? 'CPU' + i : 'あなた', tp: t, c: tms ? (tms[i] ? 0 : 1) : i, o: i ? '' : 'local', tm: tms ? tms[i] : undefined })); startMatch((Math.random() * 1e9) | 0); me = byId('you'); for (const s of ships) { s.own = true; s.cpu = s !== me; } }, setAuto: (v) => { AUTO = v; }, pump: (n) => { for (let i = 0; i < n; i++) { if (net) consume(); update(STEP); if (net && i % 4 === 0) publish(); } }, hostStart: () => hostStart(), enterRoom, get net() { return net; }, get ships() { return ships; }, get me() { return me; }, step: (n) => { for (let i = 0; i < n; i++) update(STEP); }, fire, touch, keys, get state() { return { phase, mode, matchT, ev, items: items.length, n: ships.length, aw: world.aw }; }, startSolo, setEvent: (t) => { ev = { i: ++evSeq, t, x: 0, z: 0, s: matchT, d: t === 'navy' ? 45 : 20, w: 0.5, k: [] }; nextEvT = matchT + 999; if (t === 'navy') spawnNavy(); }, scores, renderer };
