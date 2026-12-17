@@ -4,11 +4,11 @@
 // with the same seeds, so a ship breaks the same way everywhere. Each device sails its own ship(s); the room's
 // creator (the host) also runs the CPUs, the clock, the map seed, the floating buffs and the sea's threats.
 import * as THREE from 'three';
-import { Grid, hash3, rng, meshGrid } from './voxel.js?v=202612181500';
-import { TYPES, TYPE_KEYS, buildShip, SHIP_HEX, WORLD_HEX, CREWS, GLOW_IDS, buildIsland, buildRock, buildTentacle, buildBarrel, buildCrate, VI } from './designs.js?v=202612181500';
-import { sfx, unlockAudio, startMusic, setMusic, musicIsOn, setMood, musicState, setTrack } from './audio.js?v=202612181500';
-import { Net, getRoom, PeerNet, RelayNet, peerSupported, RECONNECT_T } from './net.js?v=202612181500';
-import { COURSES, COURSE_KEYS, genCourse, RACE_LAPS } from './race.js?v=202612181500';
+import { Grid, hash3, rng, meshGrid } from './voxel.js?v=202612181800';
+import { TYPES, TYPE_KEYS, buildShip, SHIP_HEX, WORLD_HEX, CREWS, GLOW_IDS, buildIsland, buildRock, buildTentacle, buildBarrel, buildCrate, VI } from './designs.js?v=202612181800';
+import { sfx, unlockAudio, startMusic, setMusic, musicIsOn, setMood, musicState, setTrack } from './audio.js?v=202612181800';
+import { Net, getRoom, PeerNet, RelayNet, peerSupported, RECONNECT_T } from './net.js?v=202612181800';
+import { COURSES, COURSE_KEYS, genCourse, RACE_LAPS } from './race.js?v=202612181800';
 window.__started = true;
 
 // ------------------------------------------------------------------ tuning
@@ -1712,7 +1712,7 @@ function openWater(r, margin) {
 // The host owns the treasure itself (who holds the chest, the coins on the water); every ship's owner keeps its own
 // score and sends it with the ship (tg), like kills. Taking the chest goes through the host (a claim op); letting go of
 // it, or spilling coins, is the owner's call (it is the owner who decides the hits on its ship).
-const TR = { hookRange: 40, hookCone: 0.6, hookN: 6, pass: 2, knock: 2.2, ramDV: 4, speed: 1.4, noItems: ['kraken', 'thunder'], turn: 1.1, sails: 0.25, flood: 0.15, fix: 6, ramKeep: 0.75, boxes: 4, rate: 1, slow: 0.86, top: 9, regrab: 2.5, safe: 1.5, cap: 12, per: 3, every: 2.4, hitCd: 0.8, hitLoss: 0.2, sinkLoss: 0.5, port: 8, weight: 0.006 };
+const TR = { spillLife: 15, hitMax: 4, sinkMax: 12, warn: 3, life: 30, hoard: 3, hotK: 0.6, hookRange: 40, hookCone: 0.6, hookN: 6, pass: 2, knock: 2.2, ramDV: 4, speed: 1.4, noItems: ['kraken', 'thunder'], turn: 1.1, sails: 0.25, flood: 0.15, fix: 6, ramKeep: 0.75, boxes: 4, rate: 1, slow: 0.86, top: 9, regrab: 2.5, safe: 1.5, cap: 12, per: 3, every: 2.4, hitCd: 0.8, hitLoss: 0.2, sinkLoss: 0.5, port: 8, weight: 0.006 };
 // 【宝モードの基礎速さ】【旋回】【帆が破れたときの減速（対戦は0.65）】【浸水での減速（対戦は0.4）】【船員が走りながら直す速さ】【体当たりされても残る速さ】【アイテム箱の数（＋1隻ごとに1）】
 // 【大宝箱：1秒の得点】【大宝箱を持つ船の速さ】【それより速い船は持つとこの速さまで落ちる】【落とした船が拾い直せない秒数】【奪った直後に落とさない秒数】【金貨の基本数】【1隻ふえるごとの金貨】
 // 【金貨が湧く間隔】【被弾でこぼす間隔】【被弾でこぼす割合】【沈没でこぼす割合（持ち帰りは全部）】【港の半径】【金貨1枚の重さ（持ち帰り）】
@@ -1732,7 +1732,7 @@ const TMAPS = (() => {
     isle: { name: '黄金の宝島', note: '大きな島のまわりに宝', isles: [[0, 0, 8.5], [-0.62, -0.5, 3.6], [0.62, 0.5, 3.6], [-0.6, 0.5, 2, 1], [0.6, -0.5, 2, 1], [0, -0.66, 2, 1], [0, 0.66, 2, 1]], chest: [[0, -0.48], [0, 0.48], [-0.36, 0], [0.36, 0]], hot: [[0, -0.42], [0, 0.42], [-0.34, 0], [0.34, 0]] },
     twin: { name: '双子の海峡', note: '2つの島の間の海峡', isles: [[-0.46, 0, 7], [0.46, 0, 7], [0, -0.6, 2.1, 1], [0, 0.6, 2.1, 1], [-0.46, -0.64, 2, 1], [0.46, 0.64, 2, 1]], chest: [[0, 0]], hot: [[0, 0], [0, -0.32], [0, 0.32]] },
     atoll: { name: '岩輪の入り江', note: '岩の輪の中の入り江。入口は4つ', isles: ring.concat([[-0.7, -0.66, 3.2], [0.7, 0.66, 3.2], [0.7, -0.66, 2.4, 1], [-0.7, 0.66, 2.4, 1]]), chest: [[0, 0]], hot: [[0, 0], [0, 0]] },
-    reef: { name: '暗礁の浅瀬', note: '岩だらけ。弾が通りにくい', isles: maze.concat([[-0.25, -0.02, 3.2], [0.25, 0.02, 3.2]]), chest: [[0, -0.36], [0, 0.36]], hot: null },
+    reef: { name: '暗礁の浅瀬', note: '岩だらけ。弾が通りにくい', isles: maze.concat([[-0.25, -0.02, 3.2], [0.25, 0.02, 3.2]]), chest: [[0, -0.36], [0, 0.36]], hot: [[0, -0.36], [0, 0.36], [-0.5, 0.28], [0.5, -0.28]] },
     wild: { name: '気まぐれ諸島', note: '毎回ちがう島の配置', isles: null, chest: null, hot: null }
   };
 })();
@@ -1741,7 +1741,7 @@ let trRule = 'keep', trMap = 'isle';
 try { const a = localStorage.getItem('kp-tr'), b = localStorage.getItem('kp-tmap'); if (TR_RULES[a]) trRule = a; if (TMAPS[b] || b === 'random') trMap = b; } catch (e) { /* storage may be off */ }
 let matchTr = { r: 'keep', m: 'isle' };   // the treasure match being played (a guest takes the host's)
 const trOn = () => matchMode === 'treasure' && (phase === 'play' || phase === 'end');
-let chest = null, coins = [], hostCoins = [], coinSeq = 0, nextCoinT = 0;   // chest: { h: holder id or '', x, z, e: a number that goes up with every change }
+let chest = null, coins = [], hostCoins = [], coinSeq = 0, nextCoinT = 0, coinWarn = [];   // coinWarn: [{ x, z, t }] where hoards are about to rise (the host also keeps n)   // chest: { h: holder id or '', x, z, e: a number that goes up with every change }
 const noGrab = {};
 const trOf = (id) => (meta[id] ? meta[id].tg || (meta[id].tg = { s: 0, c: 0 }) : { s: 0, c: 0 });
 function trPort(id) { const i = Math.max(0, roster.findIndex((r) => r.i === id)); return world.spawns[i % world.spawns.length]; }
@@ -1768,30 +1768,44 @@ const coinGeo = new THREE.CylinderGeometry(0.95, 0.95, 0.22, 16);   // lying fla
 const coinMat = new THREE.MeshBasicMaterial({ color: '#ffe066', toneMapped: false }), coinRimGeo = new THREE.TorusGeometry(0.95, 0.13, 6, 16), coinRimMat = new THREE.MeshBasicMaterial({ color: '#c88a10', toneMapped: false });
 function syncCoins(list) {
   const want = new Set(); for (const l of list) if (!takenIds.includes(l.i)) want.add(l.i);
-  for (const c of coins) if (!want.has(c.i)) { scene.remove(c.m); c.dead = true; }
+  for (const c of coins) if (!want.has(c.i)) { if (!c.dead && time - c.born > TR.life - 1.5) splash(new THREE.Vector3(c.x, 0.3, c.z), 6); scene.remove(c.m); c.dead = true; }
   coins = coins.filter((c) => !c.dead);
   if (coins.length === want.size) return;
   const have = new Set(coins.map((c) => c.i));
   for (const l of list) if (want.has(l.i) && !have.has(l.i)) {
     const m = new THREE.Mesh(coinGeo, coinMat); { const rim = new THREE.Mesh(coinRimGeo, coinRimMat); rim.rotation.x = Math.PI / 2; m.add(rim); } m.position.set(l.x, 0.8, l.z); m.scale.setScalar(0.01); scene.add(m);
-    coins.push({ i: l.i, x: l.x, z: l.z, m, born: time });
+    coins.push({ i: l.i, x: l.x, z: l.z, m, born: time - (l.a != null ? l.a : l.b != null ? matchT - l.b : 0) });
   }
 }
 const coinOk = (x, z) => Math.abs(x) < world.aw - 4 && Math.abs(z) < world.az - 4 && islesNear(x, z).every((c) => Math.hypot(c.x - x, c.z - z) > c.r + 2);
-function addCoins(x, z, n, spread, minD = 0) {   // host: n coins around x, z (one that would sit on land goes a little further out)
+function addCoins(x, z, n, spread, minD = 0, age = 0) {   // age: a spilled coin starts part-way to sinking   // host: n coins around x, z (one that would sit on land goes a little further out)
   for (let k = 0; k < n; k++) {
     let px = x, pz = z;
     for (let t = 0; t < 8; t++) { const a = Math.random() * 6.283, d = (minD + spread * Math.random()) * (1 + t * 0.3); px = x + Math.cos(a) * d; pz = z + Math.sin(a) * d; if (coinOk(px, pz)) break; }
     if (!coinOk(px, pz)) { const o = openWater(Math.random, 6); px = o.x; pz = o.z; }
-    hostCoins.push({ i: 100000 + ++coinSeq, x: r2(px), z: r2(pz) });
+    hostCoins.push({ i: 100000 + ++coinSeq, x: r2(px), z: r2(pz), b: matchT - age });
   }
 }
-function hostCluster() {   // a little hoard of 3 to 5 coins, often at one of the map's hot spots
+function clusterSpot() {   // where a hoard rises: often at one of the map's hot spots
   const M = TMAPS[matchTr.m], hot = M && M.hot;
   let x, z;
-  if (hot && Math.random() < 0.6) { const h = hot[(Math.random() * hot.length) | 0]; x = h[0] * world.aw + rnd(-8, 8); z = h[1] * world.az + rnd(-6, 6); }
+  if (hot && Math.random() < TR.hotK) { const h = hot[(Math.random() * hot.length) | 0]; x = h[0] * world.aw + rnd(-8, 8); z = h[1] * world.az + rnd(-6, 6); }
   else { const o = openWater(Math.random, 8); x = o.x; z = o.z; }
-  addCoins(x, z, 3 + ((Math.random() * 3) | 0), 2.8);
+  if (!coinOk(x, z)) { const o = openWater(Math.random, 8); x = o.x; z = o.z; }
+  return { x: r2(x), z: r2(z) };
+}
+function hostCluster(p) {   // a little hoard of 3 to 5 coins
+  p = p || clusterSpot();
+  addCoins(p.x, p.z, p.n || TR.hoard + ((Math.random() * 3) | 0), 2.8);
+}
+// the sign of a hoard about to rise: a pulsing gold ring and bubbles on the water
+const warnMat = new THREE.MeshBasicMaterial({ color: '#ffd23a', transparent: true, opacity: 0.6, depthWrite: false, toneMapped: false });
+const warnMks = [0, 1, 2, 3].map(() => { const m = new THREE.Mesh(new THREE.RingGeometry(0.8, 1, 40), warnMat); m.rotation.x = -Math.PI / 2; m.visible = false; m.renderOrder = 20; scene.add(m); return m; });
+function drawCoinWarn(dt) {
+  const ws = trOn() && phase === 'play' ? coinWarn : [], k = (time * 1.6) % 1;
+  warnMat.opacity = 0.75 * (1 - k);
+  warnMks.forEach((m, i) => { const w = ws[i]; m.visible = !!w; if (!w) return; m.position.set(w.x, 0.35, w.z); m.scale.setScalar(2 + k * 4);
+    if (Math.random() < dt * 14) P.sparks.add({ p: new THREE.Vector3(w.x + rnd(-2.5, 2.5), 0.4, w.z + rnd(-2.5, 2.5)), v: new THREE.Vector3(0, rnd(1.5, 3), 0), t: 0, life: 0.6, color: CHEST_GOLD }); });
 }
 function trSpot(list) {
   if (list && list.length) { const p = list[(Math.random() * list.length) | 0], x = p[0] * world.aw, z = p[1] * world.az; if (coinOk(x, z)) return { x, z }; }
@@ -1836,9 +1850,9 @@ function trDrop(s, sink) {
     return;
   }
   const t = trOf(s.id); if (t.c <= 0) return;
-  const n = sink ? (matchTr.r === 'haul' ? t.c : Math.ceil(t.c * TR.sinkLoss)) : Math.min(t.c, Math.max(1, Math.round(t.c * TR.hitLoss)));
+  const n = sink ? (matchTr.r === 'haul' ? t.c : Math.min(TR.sinkMax, Math.ceil(t.c * TR.sinkLoss))) : Math.min(t.c, TR.hitMax, Math.max(1, Math.round(t.c * TR.hitLoss)));   // 金貨拾い: a big pile only loses so much at once
   t.c -= n; if (matchTr.r === 'coins') t.s = t.c;
-  if (isHost) addCoins(s.x, s.z, n, 4, s.half + 1.5); else pushOp(s, ['cd', n, r2(s.x), r2(s.z)]);
+  if (isHost) addCoins(s.x, s.z, n, 4, s.half + 1.5, TR.life - TR.spillLife); else pushOp(s, ['cd', n, r2(s.x), r2(s.z)]);
   if (s === me && !sink) toast('金貨を' + n + '枚こぼした！', '#ff8a7a');
 }
 const trWorth = (o) => !trOn() || (matchTr.r === 'keep' ? !!(chest && chest.h === o.id) : matchTr.r === 'haul' ? trOf(o.id).c >= 3 : trOf(o.id).s >= 5);   // worth a ram: it carries treasure that would spill
@@ -1890,7 +1904,7 @@ function trSetup() {   // at the start of a match (after the ships are placed)
   });
 }
 function trClear() {
-  for (const c of coins) scene.remove(c.m); coins = []; hostCoins = []; chest = null; coinSeq = 0; nextCoinT = 0; chestG.visible = false;
+  for (const c of coins) scene.remove(c.m); coins = []; hostCoins = []; chest = null; coinSeq = 0; nextCoinT = 0; coinWarn = []; chestG.visible = false;
   for (const k in noGrab) delete noGrab[k];
 }
 function updateTreasure(dt) {
@@ -1899,13 +1913,16 @@ function updateTreasure(dt) {
   if (isHost && play) {
     if (R !== 'keep') {
       const cap = TR.cap + TR.per * ships.filter((s) => !s.npc).length;
-      if (matchT >= nextCoinT && hostCoins.length < cap) { nextCoinT = matchT + TR.every * rnd(0.7, 1.3); hostCluster(); }
+      for (const w of coinWarn) if (matchT >= w.t) hostCluster(w);
+      coinWarn = coinWarn.filter((w) => matchT < w.t);
+      if (matchT >= nextCoinT && hostCoins.length + coinWarn.length * 4 < cap && coinWarn.length < 4) { nextCoinT = matchT + TR.every * rnd(0.7, 1.3); coinWarn.push(Object.assign(clusterSpot(), { t: matchT + TR.warn, n: TR.hoard + ((Math.random() * 3) | 0) })); }
+      hostCoins = hostCoins.filter((c) => matchT - c.b < TR.life);   // an old coin sinks
     } else if (chest && chest.h) {
       const hs = byId(chest.h);
       if (hs) { chest.x = r2(hs.x); chest.z = r2(hs.z); } else hostDropChest(chest.h, chest.x, chest.z);   // the holder left the match
     }
   }
-  updateItemFx(dt);
+  updateItemFx(dt); drawCoinWarn(dt);
   if (isHost) { hostCoins = hostCoins.filter((c) => !claimed.has(c.i)); syncCoins(hostCoins); }
   if (play) for (const s of ships) {
     if (!s.own || !s.alive || s.npc) continue;
@@ -1930,7 +1947,7 @@ function updateTreasure(dt) {
     }
   }
   coins = coins.filter((c) => !c.dead);
-  for (const c of coins) { const a = Math.min(1, (time - c.born) / 0.35); c.m.scale.setScalar(a < 1 ? a * (1.3 - 0.3 * a) : 1); c.m.position.y = 0.8 + Math.sin(time * 3 + c.i) * 0.15; c.m.rotation.x = Math.sin(time * 2.2 + c.i) * 0.6; c.m.rotation.z = Math.cos(time * 1.7 + c.i) * 0.4; }
+  for (const c of coins) { const age = time - c.born, a = Math.min(1, age / 0.35), old = age - (TR.life - 4); c.m.scale.setScalar(a < 1 ? a * (1.3 - 0.3 * a) : 1); c.m.visible = old < 0 || Math.sin(time * (10 + old * 4)) > -0.3; c.m.position.y = 0.8 + Math.sin(time * 3 + c.i) * 0.15 - Math.max(0, old) * 0.15; c.m.rotation.x = Math.sin(time * 2.2 + c.i) * 0.6; c.m.rotation.z = Math.cos(time * 1.7 + c.i) * 0.4; }
   if (coins.length && Math.random() < dt * 4) { const c = coins[(Math.random() * coins.length) | 0]; P.sparks.add({ p: new THREE.Vector3(c.x + rnd(-0.6, 0.6), 1.2, c.z + rnd(-0.6, 0.6)), v: new THREE.Vector3(0, rnd(1, 2), 0), t: 0, life: 0.5, color: CHEST_GOLD }); }
   if (R === 'keep' && chest) {
     const hs = chest.h ? byId(chest.h) : null;
@@ -2011,9 +2028,12 @@ function trGoal(s, foe, fd) {
   for (const c of coins) { if (c.dead) continue; const a = Math.abs(wrap(Math.atan2(-(c.z - s.z), c.x - s.x) - s.h)), dist = Math.hypot(c.x - s.x, c.z - s.z); let d = dist * (1 + a * 0.2) + a * tc * (c.i === s.trCoin ? 0.5 : 1) - (c.i === s.trCoin ? 4 : 0);
     let n = 0; for (const q of coins) if (q !== c && !q.dead && Math.abs(q.x - c.x) < 7 && Math.abs(q.z - c.z) < 7) n++; d -= Math.min(4, n) * 3.5;   // a hoard is worth the trip
     for (const o of ships) if (o !== s && o.alive && !o.npc && Math.hypot(o.x - c.x, o.z - c.z) < dist * 0.5 - 3) { d += 30; break; }   // someone is nearly on it: look elsewhere
+    if (time - c.born > TR.life - dist / 10 - 1) continue;   // it will sink before we get there
     if (d < bd) { bd = d; best = c; } }
   s.trCoin = best ? best.i : 0;
   if (foe && fd < rangeOf(s) * 0.75 && s.hp() > 0.4 && trOf(foe.id).c >= 6 && bd > 18) return null;   // a rich foe in range and no coin close: shoot it so it spills
+  { let cw = null, dw = 70; for (const w of coinWarn) { const d = Math.hypot(w.x - s.x, w.z - s.z); if (d < dw) { dw = d; cw = w; } }
+    if (cw && (!best || bd > dw - 8)) { s.trGo = true; s.trRun = dw > 30; return { x: cw.x, z: cw.z }; } }   // a hoard is about to rise there
   if (best) {
     s.trGo = true; s.trRun = bd > 35;
     // a coin inside the turning circle would be orbited for ever: ease off so the hull turns tighter
@@ -3146,6 +3166,7 @@ function drawMinimap(dt) {
   for (const it of items) { mmx.fillStyle = itemInfo(it.t).col; mmx.fillRect(X(it.x) - 1.5, Z(it.z) - 1.5, 3, 3); }
   if (trOn()) {   // treasure: coins, item crates, mines, the ports, the chest
     for (const c of coins) { mmx.fillStyle = '#ffe066'; mmx.fillRect(X(c.x) - 1, Z(c.z) - 1, 2, 2); }
+    if (Math.sin(time * 10) > 0) for (const w of coinWarn) { mmx.strokeStyle = '#ffd23a'; mmx.lineWidth = 1.5; mmx.beginPath(); mmx.arc(X(w.x), Z(w.z), 4, 0, Math.PI * 2); mmx.stroke(); }   // a hoard about to rise
     for (const b of rboxes) if (b.back <= 0) { mmx.fillStyle = '#ffae2a'; mmx.fillRect(X(b.x) - 1.5, Z(b.z) - 1.5, 3, 3); }
     for (const m of mines) { mmx.fillStyle = '#ff6a3a'; mmx.fillRect(X(m.x) - 1.5, Z(m.z) - 1.5, 3, 3); }
     if (matchTr.r === 'haul') { mmx.lineWidth = 1.5; roster.forEach((r, i) => { const p = world.spawns[i % world.spawns.length]; mmx.strokeStyle = CREWS[r.c] ? CREWS[r.c].css : '#fff'; mmx.strokeRect(X(p.x) - 4, Z(p.z) - 4, 8, 8); }); mmx.lineWidth = 1; }
@@ -3333,7 +3354,7 @@ function publish() {
   const pr = { v: 3, q: ++pubSeq, nm: myName || '船長', tp: myType, host: isHost && mode === 'online' ? 1 : 0, rd: myReady ? 1 : 0, pg: pingOut ? pingOut.s : 0, rt: isHost ? 0 : Math.round(myRtt()), sh: phase === 'play' || phase === 'end' ? sh : [], tk: takenIds.slice(-10) };
   if (isHost && !net.p2p) { const po = {}; for (const p of net.others()) if (p.presence && p.presence.pg) po[p.peer] = p.presence.pg; pr.po = po; }
   if (isHost) pr.g = { m: matchId, st: phase === 'lobby' ? 'lobby' : phase, seed: world.seed, n: roster.length, mt: r2(matchT), ro: roster, it: hostItems, ev, rk: phase === 'end' ? finalRk || scores().map((r) => [r.id, r.k, r.d]) : null, tw: teamWin, tk: finalTeam, ts: effTeam(), md: phase === 'lobby' ? gameMode : matchMode, ck: phase === 'lobby' ? courseKey : matchCourse, tr: phase === 'lobby' ? [trRule, trMap] : [matchTr.r, matchTr.m] };
-  if (isHost && trOn()) { pr.g.ch = chest ? [chest.h, r2(chest.x), r2(chest.z), chest.e] : null; const co = []; for (const c of hostCoins) co.push(c.i - 100000, Math.round(c.x * 2) / 2, Math.round(c.z * 2) / 2); pr.g.co = co; }   // flat and short: it goes out 15 times a second
+  if (isHost && trOn()) { pr.g.ch = chest ? [chest.h, r2(chest.x), r2(chest.z), chest.e] : null; const co = []; for (const c of hostCoins) co.push(c.i - 100000, Math.round(c.x * 2) / 2, Math.round(c.z * 2) / 2, Math.round(matchT - c.b)); pr.g.co = co; pr.g.cw = coinWarn.flatMap((w) => [w.x, w.z]); }   // flat and short: it goes out 15 times a second
   net.send(pr);
 }
 function consume() {
@@ -3398,7 +3419,7 @@ function consume() {
       else if (o[1] === 'th') strikeThunder(s, String(o[2] || '').split(',').filter(Boolean));
       else if (o[1] === 'tc') { if (isHost) hostClaim(s, o[2], o[3]); }
       else if (o[1] === 'tx') { if (isHost && chest && chest.h === s.id) hostDropChest(s.id, +o[2], +o[3]); }
-      else if (o[1] === 'cd') { if (isHost && trOn()) addCoins(+o[3], +o[4], o[2] | 0, 4, (s.half || 4) + 1.5); } }
+      else if (o[1] === 'cd') { if (isHost && trOn()) addCoins(+o[3], +o[4], Math.min(o[2] | 0, 40), 4, (s.half || 4) + 1.5, TR.life - TR.spillLife); } }
     for (const v of sh.vo || []) if (v[0] > s.seenVol) {
       s.seenVol = v[0]; const nb = spawnVolley(s, v);
       // the volley left the gun ~lat seconds ago on the shooter's screen: fly it forward so it lands where (and when) the shooter saw it
@@ -3430,7 +3451,7 @@ function guestGame(g) {
     }
     if (Array.isArray(g.ro)) { roster = g.ro; for (const r of roster) if (!meta[r.i]) meta[r.i] = { name: r.nm, crew: r.c, type: r.tp, kc: {}, npc: !!r.npc, team: r.tm != null ? r.tm : null }; }
     syncItems((g.it || []).filter((it) => !takenIds.includes(it.i)));
-    if (trOn()) { if (Array.isArray(g.ch) && (!chest || chest.e !== g.ch[3])) setChest({ h: g.ch[0] || '', x: +g.ch[1], z: +g.ch[2], e: g.ch[3] | 0 }); if (Array.isArray(g.co)) { const L = []; for (let k = 0; k + 2 < g.co.length; k += 3) L.push({ i: 100000 + (g.co[k] | 0), x: +g.co[k + 1], z: +g.co[k + 2] }); syncCoins(L); } }
+    if (trOn()) { if (Array.isArray(g.ch) && (!chest || chest.e !== g.ch[3])) setChest({ h: g.ch[0] || '', x: +g.ch[1], z: +g.ch[2], e: g.ch[3] | 0 }); if (Array.isArray(g.co)) { const L = []; for (let k = 0; k + 3 < g.co.length; k += 4) L.push({ i: 100000 + (g.co[k] | 0), x: +g.co[k + 1], z: +g.co[k + 2], a: +g.co[k + 3] }); syncCoins(L); } coinWarn = []; if (Array.isArray(g.cw)) for (let k = 0; k + 1 < g.cw.length; k += 2) coinWarn.push({ x: +g.cw[k], z: +g.cw[k + 1] }); }
     if (g.ev && (!ev || ev.i !== g.ev.i || ev.k.length !== g.ev.k.length)) ev = g.ev;
     if (g.st === 'end') { if (typeof g.tw === 'number') teamWin = g.tw; if (Array.isArray(g.tk)) finalTeam = g.tk; endSequence(g.rk); }
   }
