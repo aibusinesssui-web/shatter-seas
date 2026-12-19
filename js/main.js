@@ -4,11 +4,11 @@
 // with the same seeds, so a ship breaks the same way everywhere. Each device sails its own ship(s); the room's
 // creator (the host) also runs the CPUs, the clock, the map seed, the floating buffs and the sea's threats.
 import * as THREE from 'three';
-import { Grid, hash3, rng, meshGrid } from './voxel.js?v=202612190900';
-import { TYPES, TYPE_KEYS, buildShip, SHIP_HEX, WORLD_HEX, CREWS, GLOW_IDS, buildIsland, buildRock, buildTentacle, buildBarrel, buildCrate, VI } from './designs.js?v=202612190900';
-import { sfx, unlockAudio, startMusic, setMusic, musicIsOn, setMood, musicState, setTrack } from './audio.js?v=202612190900';
-import { Net, getRoom, PeerNet, RelayNet, peerSupported, RECONNECT_T } from './net.js?v=202612190900';
-import { COURSES, COURSE_KEYS, genCourse, RACE_LAPS } from './race.js?v=202612190900';
+import { Grid, hash3, rng, meshGrid } from './voxel.js?v=202612191200';
+import { TYPES, TYPE_KEYS, buildShip, SHIP_HEX, WORLD_HEX, CREWS, GLOW_IDS, buildIsland, buildRock, buildTentacle, buildBarrel, buildCrate, VI } from './designs.js?v=202612191200';
+import { sfx, unlockAudio, startMusic, setMusic, musicIsOn, setMood, musicState, setTrack } from './audio.js?v=202612191200';
+import { Net, getRoom, PeerNet, RelayNet, peerSupported, RECONNECT_T } from './net.js?v=202612191200';
+import { COURSES, COURSE_KEYS, genCourse, RACE_LAPS } from './race.js?v=202612191200';
 window.__started = true;
 
 // ------------------------------------------------------------------ tuning
@@ -3494,7 +3494,7 @@ function raceGrid(n) {
 }
 function startMatch(seed) {
   if (mode !== 'online' || isHost) { matchMode = gameMode; matchCourse = courseKey === 'random' ? COURSE_KEYS[(Math.random() * COURSE_KEYS.length) | 0] : courseKey; matchTr = { r: trRule, m: trMap === 'random' ? TMAP_KEYS[(Math.random() * TMAP_KEYS.length) | 0] : trMap }; }   // the host draws a random course; guests get the drawn one
-  setTrack(matchMode === 'race' ? 'race' : 'battle');
+  setTrack(matchMode === 'race' ? 'race' : matchMode === 'treasure' ? 'treasure' : 'battle');
   clearMatch(); finalRk = null; finalTeam = null; teamWin = -1; teamPlace = null;
   teamOn = roster.some((r) => r.tm != null);
   if (matchMode === 'race') buildCourse(COURSES[matchCourse] ? matchCourse : COURSE_KEYS[0], wideFor(roster.length));   // (the roster is the same on every device)
@@ -3726,7 +3726,7 @@ async function enterRoom(code, host) {
 }
 function genCode() { const A = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'; let s = ''; for (let i = 0; i < 4; i++) s += A[(Math.random() * A.length) | 0]; return s; }
 function renderModes() {
-  setTrack(gameMode === 'race' ? 'race' : 'battle');
+  setTrack(gameMode === 'race' ? 'race' : gameMode === 'treasure' ? 'treasure' : 'battle');
   document.body.classList.toggle('race-mode', gameMode === 'race'); document.body.classList.toggle('treasure-mode', gameMode === 'treasure');
   for (const b of document.querySelectorAll('#modesel button')) { const m = MODES[b.dataset.md]; b.classList.toggle('on', b.dataset.md === gameMode); b.disabled = !m.ready; }
 }
